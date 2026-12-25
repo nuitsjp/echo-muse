@@ -14,8 +14,8 @@ The Muse Gadget protocol (BLE Community Pairing v5, the `Noise_XX_25519_AESGCM_S
 
 | Path | Role |
 | --- | --- |
-| `app/src/main/java/jp/nuits/echomuse/audio/` | Echo Muse-specific 24 kHz mono `AudioRecord` microphone input (`AndroidMic24kCapture`) and synthesized 24 kHz PCM chimes (`EarconPlayer`: wake detected, connected, ended) |
-| `app/src/main/java/jp/nuits/echomuse/service/` | Resident ForegroundService (`EchoMuseService`); command integration for volume, brightness, media playback, display cards, device status (`echomuse.health`), chat destinations (`chat.*`), and `sound.play`; `CommandPermissions`; `MediaControls`; and `AdminCommandReceiver` for control over ADB (protected by `android.permission.DUMP`) |
+| `app/src/main/java/jp/nuits/echomuse/audio/` | Synthesized 24 kHz PCM chimes (`EarconPlayer`: wake detected, connected, ended) |
+| `app/src/main/java/jp/nuits/echomuse/service/` | Resident ForegroundService (`EchoMuseService`), continuous 24 kHz input via the SDK’s `AndroidMic24kCapture` in `AudioCaptureLoop`, call events and captions in `CallCoordinator`, prewarmed sessions in `LinkCoordinator`, chat settings in `ChatController`, and `DeviceCommandHandler` for command integration for volume, brightness, media playback, display cards, device status (`echomuse.health`), chat destinations (`chat.*`), and `sound.play`; `CommandPermissions`; `MediaControls`; and `AdminCommandReceiver` for control over ADB (protected by `android.permission.DUMP`) |
 | `app/src/main/java/jp/nuits/echomuse/ui/` | UI for the Echo Show 5's 960×480 landscape touchscreen (signal frame around all four edges plus a two-column layout, burn-in prevention motion, and night dimming mode) |
 | `scripts/set-sdk-token.ps1` | Helper script that registers an SDK token (`mgst_...`) and opens BLE pairing from a PC over ADB |
 | `scripts/gpio-privacy-button.kl` | Key layout definition (`/system/usr/keylayout/gpio-privacy-button.kl`) that maps the microphone mute button on top of the device (`gpio-privacy-button` / `key 116`) to `WAKEUP`, preventing `Generic.kl` from assigning it to `POWER` (screen off and lock) |

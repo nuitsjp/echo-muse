@@ -495,6 +495,7 @@ class MainActivity : Activity() {
     private fun requestRuntimePermissionsIfNeeded() {
         val required = buildList {
             add(Manifest.permission.RECORD_AUDIO)
+            if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
             add(Manifest.permission.ACCESS_FINE_LOCATION)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 add(Manifest.permission.BLUETOOTH_ADVERTISE)
@@ -939,7 +940,10 @@ class MainActivity : Activity() {
         val state = EchoMuseRuntime.state.value
         val chats = state.chats ?: return
         val keys = listOf(ChatTargets.MAIN) + chats.threads.keys
-        val labels = (listOf(getString(R.string.chat_main)) + chats.threads.keys).toTypedArray()
+        val mainLabel = getString(R.string.chat_main)
+        val labels = (listOf(mainLabel) + chats.threads.keys.map {
+            if (it == mainLabel) "$it (${getString(R.string.chat_side_label)})" else it
+        }).toTypedArray()
         AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
             .setTitle(getString(R.string.dialog_chat_picker_title))
             .setSingleChoiceItems(labels, keys.indexOf(chats.selected)) { dialog, index ->

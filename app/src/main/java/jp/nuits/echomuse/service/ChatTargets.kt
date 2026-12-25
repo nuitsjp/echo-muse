@@ -19,7 +19,8 @@ data class ChatTargets(
 
     fun select(name: String, extraMainNames: Set<String> = emptySet()): ChatTargets {
         val key = name.trim()
-        if (key.equals(MAIN, ignoreCase = true) || key in extraMainNames) return copy(selected = MAIN)
+        // Existing user labels take priority even if the display language changes.
+        if (key !in threads && (isMain(key) || key in extraMainNames)) return copy(selected = MAIN)
         if (key !in threads) {
             throw CommandFailure("unknown_chat", "Chat destination is not registered on this device")
         }
@@ -35,7 +36,7 @@ data class ChatTargets(
         send: suspend (String, String) -> Unit,
     ): ChatTargets {
         val key = name.trim()
-        if (!validName(key) || key in reservedNames) {
+        if (!validName(key) || isMain(key) || key in reservedNames) {
             throw CommandFailure("invalid_name", "Enter a name other than Main (1-32 characters)")
         }
         if (key in threads) throw CommandFailure("duplicate_chat", "A chat destination with that name already exists")
@@ -66,6 +67,9 @@ data class ChatTargets(
         const val FIRST_MESSAGE = "This chat will be used for Echo Muse conversations."
         private const val FILE = "call-chats.json"
 
+        private fun isMain(name: String) = name.equals(MAIN, ignoreCase = true) ||
+            name.equals("Main Chat", ignoreCase = true) || name == "メイン" || name == "メインチャット"
+
         private fun validName(name: String) = name.isNotBlank() && name.length <= 32 &&
             !name.equals(MAIN, ignoreCase = true) && !name.equals("Main Chat", ignoreCase = true) &&
             name.none { it.isISOControl() }
@@ -83,7 +87,7 @@ data class ChatTargets(
                 if (savedOwner != owner) return ChatTargets()
                 val saved = data.getJSONObject("threads")
                 val threads = saved.keys().asSequence().associateWith { name ->
-                    require(validName(name) && name !in extraMainNames)
+                    require(validName(name))
                     (saved.get(name) as String).also { require(UUID.fromString(it).toString() == it) }
                 }
                 val vm = data.get("vm") as String
