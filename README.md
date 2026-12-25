@@ -4,6 +4,8 @@
 
 Amazon Echo Show 5（第2世代 / `C76N8S` / コードネーム `cronos`、LineageOS 18.1）上で Meta の [muse-gadget-sdk](https://github.com/meta/muse-gadget-sdk) プロトコルおよび「Hey Muse」ウェイクワードエンジンをネイティブ動作させ、Alexa のようにハンズフリー音声対話とリアルタイム字幕・公式アバター表示を行う Android スマートディスプレイ実装です。
 
+このプロジェクトは「自分で作って育てる喜び」を楽しむためのものであり、ビルド済み APK の配布は行っていません。手元のパソコンでソースコードからビルドしてインストールしておくことで、以降は[開発ノート](https://echo-muse.dev/notes)のプロンプトや自由なカスタマイズを使い、同じ署名鍵のままペアリング情報を消さずに機能を上書き追加できます。
+
 ## 構成
 
 このリポジトリーでは Android アプリを開発します。サイト（echo-muse.dev）と開発ノートの記事は別のリポジトリーで管理しています。
@@ -18,9 +20,77 @@ Muse Gadget プロトコル（BLE Community Pairing v5、`Noise_XX_25519_AESGCM_
 | `scripts/set-sdk-token.ps1` | PC から ADB 経由で SDK トークン（`mgst_...`）の登録と BLE ペアリング受付開始を行う補助スクリプト |
 | `scripts/gpio-privacy-button.kl` | 本体上部マイクミュートボタン（`gpio-privacy-button` / `key 116`）が `Generic.kl` で `POWER`（画面消灯・ロック）に割り当てられるのを防ぎ、`WAKEUP` に分離するためのキーレイアウト定義（`/system/usr/keylayout/gpio-privacy-button.kl`） |
 
-## Echo Muse に通信部品を導入する
+## 初めて導入する
 
-今のプロジェクトをバックアップし、別フォルダーでビルドした公式の最新版を Echo Show に上書きインストールします。**カスタマイズは自動では引き継がれません。** 独自機能は、公式版の動作を確認してから STEP 2 でバックアップから戻します。
+### 0. Echo Show 5 本体の準備とパソコン側の前提環境
+
+Echo Show 5（第2世代 / 型番 `C76N8S`）を購入時の状態から準備する場合は、先に次の 2 つの手順で LineageOS 18.1 の導入と USB デバッグの有効化を済ませてください。
+
+1. [Echo Show 5 第二世代のアンロック方法](https://echo-muse.dev/notes/echo-show-startup)（ブートローダーのアンロック・TWRP 導入・初期バックアップ）
+2. [Echo Show 5 第二世代への LineageOS 18.1 導入方法](https://echo-muse.dev/notes/echo-show-lineageos)（LineageOS 18.1 書き込み・Wi-Fi 国コード `JP` とミュートボタン設定・USB デバッグ有効化）
+3. [Echo Show 5 第二世代への Echo Muse 導入方法](https://echo-muse.dev/notes/echo-muse-install)（Windows パソコンでのビルド環境準備からインストール・ペアリングまでの詳細手順と AI 読取用 Markdown 版）
+
+パソコン側には以下のツールを用意します（`app/build.gradle.kts` で JitPack 上のビルド済みネイティブライブラリ付き SDK を参照しているため、Android NDK や Python は不要です）。
+
+- **Git** および **JDK 17 以上**（例：Eclipse Temurin 17）
+- **Android SDK**（`platforms;android-35` および `build-tools;35.0.0`。Android Studio 同梱の SDK、または Command Line Tools で導入し、環境変数 `ANDROID_HOME` かリポジトリー直下の `local.properties` の `sdk.dir` でパスを指定します）
+- **Android SDK Platform-Tools（`adb`）**（上の手順で `C:\echo-unlock\platform-tools\adb.exe` に展開済みのものをそのまま利用できます）
+
+### 1. ソースコードの取得（Fork 推奨・アカウントなしでも開始可能）
+
+- **GitHub アカウントをお持ちの方（推奨）**：このリポジトリーを **Fork** してからご自身の URL を `git clone` すると、育てたカスタマイズ履歴をご自身の GitHub に保管できます。
+- **GitHub アカウントをお持ちでない方**：アカウント作成なしで、公式リポジトリーをそのまま `git clone` して始められます（後からアカウントを作成し、非公開リポジトリーや Fork を作って `git remote set-url origin <自分のURL>` → `git push -u origin main` で履歴ごと移行することも可能です）。
+
+```powershell
+git clone https://github.com/nuitsjp/echo-muse.git C:\echo-muse
+cd C:\echo-muse
+```
+
+環境変数 `ANDROID_HOME` を設定していない場合は、Android SDK の場所を `local.properties` に記載します（例：`C:\android-sdk` に配置した場合）。
+
+```powershell
+Set-Content -LiteralPath C:\echo-muse\local.properties -Value 'sdk.dir=C:\\android-sdk' -Encoding ascii
+```
+
+### 2. テスト・ビルドと実機へのインストール
+
+単体テスト・Lint・APK ビルドを実行します。
+
+```powershell
+cd C:\echo-muse
+.\gradlew.bat :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+```
+
+USB デバッグで接続した Echo Show 5 へ、マイク・位置情報の権限付与付き（`-g`）で Debug APK をインストールし、再起動時や呼びかけ時の自動前面表示に必要な `SYSTEM_ALERT_WINDOW` を許可してアプリを起動します（以下は `C:\echo-unlock\platform-tools\adb.exe` を使う例です）。
+
+```powershell
+C:\echo-unlock\platform-tools\adb.exe install -r -g C:\echo-muse\app\build\outputs\apk\debug\app-debug.apk
+C:\echo-unlock\platform-tools\adb.exe shell appops set jp.nuits.echomuse SYSTEM_ALERT_WINDOW allow
+C:\echo-unlock\platform-tools\adb.exe shell am start -n jp.nuits.echomuse/.ui.MainActivity
+```
+
+配布版の実機利用には、手元のパソコンのデバッグ署名鍵（`%USERPROFILE%\.android\debug.keystore`）で署名された Debug APK を使います。別のパソコンでビルドした APK など署名が違うものは上書きできず、アンインストールするとペアリング情報も消えるため、上書き更新を続ける場合はこの署名鍵も保管してください。
+
+### 3. 初回セットアップ（Muse アプリとのペアリング）
+
+1. [gadgets.muse.ai/settings/sdk-tokens](https://gadgets.muse.ai/settings/sdk-tokens) で SDK トークン（`mgst_...`、48文字）を発行します。
+2. Echo Show 5 を USB（または同一 LAN のワイヤレス ADB）で接続し、以下を実行してトークン登録と BLE ペアリング受付（10分間）を開始します（本体画面から直接入力することも可能です。`adb.exe` は `PATH`、`C:\echo-unlock\platform-tools`、Android SDK の順で自動検出します）。
+
+```powershell
+cd C:\echo-muse
+powershell.exe -ExecutionPolicy Bypass -File .\scripts\set-sdk-token.ps1 mgst_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx -OpenPairing
+```
+
+3. スマートフォンの **Muse** アプリを開き、**Settings > Devices > Developer mode** で **Allow community devices** を有効にします。
+4. **Settings > Devices > ＋ (Add Device)** から、Echo Show 5 の画面に表示されている **`MuseGadgetXXXXXX`** を選択し、案内される現在の Wi-Fi 接続を選んで完了します。
+
+ペアリング完了後は待機時計画面に移行し、**「Hey Muse」** と話しかけるか画面の **「タップして話す」** を押すだけでリアルタイム音声対話が始まります。あわせて、重要な通信更新の通知を Muse から受け取れるよう、下の **STEP 3（更新通知の登録）** を一度実行しておくことをおすすめします。
+
+## すでに導入済みの方の更新（通信部品 SDK の導入・更新）
+
+プロトコル実装やネイティブライブラリ（`libmuse_wakeword.so` / `libmuse_opus.so`）の更新・相互運用テストは [`nuitsjp/muse-gadget-android`](https://github.com/nuitsjp/muse-gadget-android) リポジトリー側で行い、開発者が Echo Show 5 の実機で動作を確認してから正式に公開します。
+
+通信部品（Muse Gadget SDK、以後SDK）導入前の古い構成から移行する場合や、重要な更新通知を登録する場合は次の手順を使います。今のプロジェクトをバックアップし、別フォルダーでビルドした公式の最新版を Echo Show に上書きインストールします。**カスタマイズは自動では引き継がれません。** 独自機能は、公式版の動作を確認してから STEP 2 でバックアップから戻します。
 
 | 手順 | 対象 | 内容 | 依頼先 |
 | --- | --- | --- | --- |
@@ -34,36 +104,9 @@ Muse Gadget プロトコル（BLE Community Pairing v5、`Noise_XX_25519_AESGCM_
 
 公式版で接続・通話・「Hey Muse」・効果音を確認したら、カスタマイズがある方は STEP 2 に進みます。戻した機能を実機で確認するまで、バックアップを保管してください。カスタマイズがない方は STEP 1 で導入完了です。
 
-## ビルドとテスト
+導入済みの SDK を新しい版へ更新するときは、[SDK のリリース一覧](https://github.com/nuitsjp/muse-gadget-android/releases)で現在の版より新しい各版の「更新手順」を古い順に確認し、`app/build.gradle.kts` の `museGadgetSdkVersion` を対象のタグ（最新正式版は [`releases/latest`](https://github.com/nuitsjp/muse-gadget-android/releases/latest)）に更新して再ビルドします。
 
-`app/build.gradle.kts` で JitPack 上の `com.github.nuitsjp.muse-gadget-android:media-rtc` および `wakeword`（`arm64-v8a` / `armeabi-v7a` 両 ABI 同梱）を参照しているため、Android NDK によるローカルネイティブビルドなしで単体テストと APK ビルドを実行できます。
-
-```powershell
-.\gradlew.bat :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleRelease
-adb install -r app\build\outputs\apk\debug\app-debug.apk
-```
-
-配布版の実機テストには署名済みの Debug APK を使います。既存のアプリと署名が違うと上書きできません。アンインストールするとペアリング情報も消えるため、以前と同じ署名でビルドできるか確認してください。
-
-プロトコル実装やネイティブライブラリ（`libmuse_wakeword.so` / `libmuse_opus.so`）の更新・相互運用テストは [`nuitsjp/muse-gadget-android`](https://github.com/nuitsjp/muse-gadget-android) リポジトリー側で行います。開発者が Echo Show 5 の実機で動作を確認してから正式に公開します。
-
-初めて SDK を導入するときは、[最新正式版](https://github.com/nuitsjp/muse-gadget-android/releases/latest)のタグを `app/build.gradle.kts` の `museGadgetSdkVersion` に設定します。導入済みの SDK を更新するときは、[SDK のリリース一覧](https://github.com/nuitsjp/muse-gadget-android/releases)で現在の版より新しい各版の「更新手順」を古い順に確認してください。
-
-## 初回セットアップ（Muse アプリとのペアリング）
-
-1. [gadgets.muse.ai/settings/sdk-tokens](https://gadgets.muse.ai/settings/sdk-tokens) で SDK トークン（`mgst_...`、48文字）を発行します。
-2. Echo Show 5 を USB（または同一 LAN のワイヤレス ADB）で接続し、以下を実行してトークン登録と BLE ペアリング受付（10分間）を開始します（本体画面から直接入力することも可能です）。
-
-```powershell
-pwsh scripts/set-sdk-token.ps1 mgst_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx -OpenPairing
-```
-
-3. スマートフォンの **Muse** アプリを開き、**Settings > Devices > Developer mode** で **Allow community devices** を有効にします。
-4. **Settings > Devices > ＋ (Add Device)** から、Echo Show 5 の画面に表示されている **`MuseGadgetXXXXXX`** を選択し、案内される現在の Wi-Fi 接続を選んで完了します。
-
-更新後に「保存した登録情報を読み込めません」と表示された場合は、画面の「再ペアリングを開始」を押し、手順4で登録し直してください。新しい登録が完了するまで以前の登録情報は残ります。Wi-Fi 候補が出ないときは、Echo Show の接続と画面のエラーを確認し、少し待ってから現在の接続を再検索してください。
-
-ペアリング完了後は待機時計画面に移行し、**「Hey Muse」** と話しかけるか画面の **「タップして話す」** を押すだけでリアルタイム音声対話が始まります。
+更新後に「保存した登録情報を読み込めません」と表示された場合は、画面の「再ペアリングを開始」を押し、上のペアリング手順4で登録し直してください。新しい登録が完了するまで以前の登録情報は残ります。Wi-Fi 候補が出ないときは、Echo Show の接続と画面のエラーを確認し、少し待ってから現在の接続を再検索してください。
 
 ## サイドチャットを指定して通話する
 
