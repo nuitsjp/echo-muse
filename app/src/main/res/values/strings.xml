@@ -5,6 +5,7 @@
     <string name="notif_channel_desc">Maintains Hey Muse wake-word listening and Muse connection</string>
     <string name="notif_content_text">Muse smart display standing by</string>
 
+    <string name="chat_side_label">Side chat</string>
     <string name="chat_main">Main</string>
     <string name="chat_main_full">Main Chat</string>
     <string name="chat_first_message">This chat will be used for Echo Muse conversations.</string>

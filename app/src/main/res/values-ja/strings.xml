@@ -4,6 +4,7 @@
     <string name="notif_channel_desc">Hey Muse ウェイクワード待受と Muse 接続を維持します</string>
     <string name="notif_content_text">Muse スマートディスプレイ待受中</string>
 
+    <string name="chat_side_label">サイドチャット</string>
     <string name="chat_main">メイン</string>
     <string name="chat_main_full">メインチャット</string>
     <string name="chat_first_message">このチャットを Echo Muse での会話に使います。</string>
