@@ -1,6 +1,6 @@
 # echo-muse
 
-[Echo Muse](https://echo-muse.dev/) · [開発ノート・AI 用プロンプト](https://echo-muse.dev/notes) · [RSS](https://echo-muse.dev/rss.xml) · [更新情報（JSON・プロンプトなし）](https://echo-muse.dev/updates.json)
+[Echo Muse](https://echo-muse.dev/) · [はじめ方](https://echo-muse.dev/notes/getting-started) · [開発ノート・AI 用プロンプト](https://echo-muse.dev/notes) · [RSS](https://echo-muse.dev/rss.xml) · [更新情報（JSON・プロンプトなし）](https://echo-muse.dev/updates.json)
 
 Amazon Echo Show 5（第2世代 / `C76N8S` / コードネーム `cronos`、LineageOS 18.1）上で Meta の [muse-gadget-sdk](https://github.com/meta/muse-gadget-sdk) プロトコルおよび「Hey Muse」ウェイクワードエンジンをネイティブ動作させ、Alexa のようにハンズフリー音声対話とリアルタイム字幕・公式アバター表示を行う Android スマートディスプレイ実装です。
 
@@ -24,7 +24,7 @@ Muse Gadget プロトコル（BLE Community Pairing v5、`Noise_XX_25519_AESGCM_
 
 ### 0. Echo Show 5 本体の準備とパソコン側の前提環境
 
-Echo Show 5（第2世代 / 型番 `C76N8S`）を購入時の状態から準備する場合は、先に次の 2 つの手順で LineageOS 18.1 の導入と USB デバッグの有効化を済ませてください。
+必要な機材と導入全体の流れは「[Echo Muse のはじめ方](https://echo-muse.dev/notes/getting-started)」にまとめています。Echo Show 5（第2世代 / 型番 `C76N8S`）を購入時の状態から準備する場合は、順に次の記事を参照してください。
 
 1. [Echo Show 5 第二世代のアンロック方法](https://echo-muse.dev/notes/echo-show-startup)（ブートローダーのアンロック・TWRP 導入・初期バックアップ）
 2. [Echo Show 5 第二世代への LineageOS 18.1 導入方法](https://echo-muse.dev/notes/echo-show-lineageos)（LineageOS 18.1 書き込み・Wi-Fi 国コード `JP` とミュートボタン設定・USB デバッグ有効化）
