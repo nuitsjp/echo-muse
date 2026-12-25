@@ -39,7 +39,7 @@ class CommandPermissionsTest {
         assertFalse(flow.isPending("media.next", "owner", 120_020))
         assertFalse(flow.isPending("media.next", "newOwner", 21))
         val message = flow.takeOnReturn()!!.retry(120_020) { _, _, _ -> error("must not execute") }
-        assertTrue(message.contains("時間"))
+        assertTrue(message.contains("expired"))
     }
 
     @Test fun failedOrBackgroundLaunchDoesNotQueue() {
@@ -57,28 +57,28 @@ class CommandPermissionsTest {
         assertEquals(CommandPermissions.REQUIRED, result.code)
         assertTrue(result.message.contains("Notification access"))
         val denied = flow.takeOnReturn()!!.retry(1) { _, _, _ -> throw CommandPermissions.missingAccess() }
-        assertTrue(denied.contains("許可されなかった"))
+        assertTrue(denied.contains("permission was not granted"))
         assertNull(flow.takeOnReturn())
 
         flow.request("media.pause", JSONObject(), "owner", 2)
         val unpaired = flow.takeOnReturn()!!.retry(3) { _, _, _ -> throw CommandFailure("unpaired", "unpaired") }
-        assertTrue(unpaired.contains("ペアリングが変わった"))
+        assertTrue(unpaired.contains("pairing changed"))
 
         flow.request("media.pause", JSONObject(), "owner", 4)
         val noMedia = flow.takeOnReturn()!!.retry(5) { _, _, _ ->
             throw CommandFailure("no_active_media_session", "no active media session")
         }
-        assertTrue(noMedia.contains("操作できる音楽アプリがありません"))
+        assertTrue(noMedia.contains("No controllable music app"))
 
         flow.request("media.pause", JSONObject(), "owner", 6)
         val failedCommand = flow.takeOnReturn()!!.retry(7) { _, _, _ ->
             throw CommandFailure("failed", "could not control media")
         }
-        assertTrue(failedCommand.contains("操作できませんでした"))
+        assertTrue(failedCommand.contains("Could not complete"))
 
         flow.request("media.pause", JSONObject(), "owner", 8)
         val failed = flow.takeOnReturn()!!.retry(9) { _, _, _ -> throw SecurityException() }
-        assertTrue(failed.contains("操作できませんでした"))
+        assertTrue(failed.contains("Could not complete"))
         assertEquals(5, opened)
     }
 }

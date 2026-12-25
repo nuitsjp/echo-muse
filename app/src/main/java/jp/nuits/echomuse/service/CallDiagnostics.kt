@@ -3,7 +3,6 @@ package jp.nuits.echomuse.service
 import android.util.Log
 import java.time.Instant
 
-/** Short-lived diagnostics for devices whose system log rolls over during a single call. */
 internal object CallDiagnostics {
     private val recent = ArrayDeque<String>()
     private val operations = setOf(

@@ -1,5 +1,7 @@
 package jp.nuits.echomuse.service
 
+import android.content.Context
+import jp.nuits.echomuse.R
 import jp.nuits.muse.protocol.CommandFailure
 import org.json.JSONObject
 
@@ -18,33 +20,42 @@ internal class CommandPermissions {
         val brightness get() = name == "display.set_brightness"
         fun expired(now: Long) = now - started >= MAX_WAIT_MS
 
-        fun retry(now: Long, execute: (String, JSONObject, String) -> JSONObject): String {
-            if (expired(now)) return "時間が経過したため、操作を取り消しました"
+        fun retry(
+            now: Long,
+            context: Context? = null,
+            execute: (String, JSONObject, String) -> JSONObject,
+        ): String {
+            if (expired(now)) return AppStrings.get(context, R.string.perm_expired, "Canceled because the time limit expired")
             val params = JSONObject()
             if (brightness) params.put("percent", percent)
             val payload = try {
                 execute(name, params, ownerKey)
             } catch (e: CommandFailure) {
                 return when (e.code) {
-                    REQUIRED -> "許可されなかったため、操作を取り消しました"
-                    "unpaired" -> "ペアリングが変わったため、操作を取り消しました"
-                    "no_active_media_session" -> "操作できる音楽アプリがありません"
-                    else -> "操作できませんでした。もう一度お試しください"
+                    REQUIRED -> AppStrings.get(context, R.string.perm_denied, "Canceled because permission was not granted")
+                    "unpaired" -> AppStrings.get(context, R.string.perm_unpaired, "Canceled because pairing changed")
+                    "no_active_media_session" -> AppStrings.get(context, R.string.perm_no_media, "No controllable music app is active")
+                    else -> AppStrings.get(context, R.string.perm_failed, "Could not complete the action. Please try again")
                 }
             } catch (_: RuntimeException) {
-                return "操作できませんでした。もう一度お試しください"
+                return AppStrings.get(context, R.string.perm_failed, "Could not complete the action. Please try again")
             }
             if (payload.optString("result") == "already in requested state") {
-                return if (name == "media.play") "すでに再生中です" else "すでに一時停止中です"
+                return if (name == "media.play") {
+                    AppStrings.get(context, R.string.perm_already_playing, "Already playing")
+                } else {
+                    AppStrings.get(context, R.string.perm_already_paused, "Already paused")
+                }
             }
             return when (name) {
-                "display.set_brightness" -> "画面の明るさを ${percent}% に設定しました"
+                "display.set_brightness" -> AppStrings.format(context, R.string.perm_brightness_set, "Screen brightness set to %1\$d%%", percent ?: 0)
                 "media.now_playing" -> listOf(payload.optString("title"), payload.optString("artist"))
-                    .filter { it.isNotBlank() }.joinToString("  /  ").ifEmpty { "曲名とアーティストの情報がありません" }
-                "media.play" -> "再生をリクエストしました"
-                "media.pause" -> "一時停止をリクエストしました"
-                "media.next" -> "次の曲をリクエストしました"
-                "media.previous" -> "前の曲をリクエストしました"
+                    .filter { it.isNotBlank() }.joinToString("  /  ")
+                    .ifEmpty { AppStrings.get(context, R.string.perm_no_track_info, "No track title or artist information") }
+                "media.play" -> AppStrings.get(context, R.string.perm_play_sent, "Requested playback")
+                "media.pause" -> AppStrings.get(context, R.string.perm_pause_sent, "Requested pause")
+                "media.next" -> AppStrings.get(context, R.string.perm_next_sent, "Requested next track")
+                "media.previous" -> AppStrings.get(context, R.string.perm_previous_sent, "Requested previous track")
                 else -> error("Unexpected command: $name")
             }
         }

@@ -1,0 +1,165 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">Echo Muse</string>
+    <string name="notif_channel_name">Echo Muse Resident Service</string>
+    <string name="notif_channel_desc">Maintains Hey Muse wake-word listening and Muse connection</string>
+    <string name="notif_content_text">Muse smart display standing by</string>
+
+    <string name="chat_main">Main</string>
+    <string name="chat_main_full">Main Chat</string>
+    <string name="chat_first_message">This chat will be used for Echo Muse conversations.</string>
+    <string name="chat_temporary">Temporary</string>
+    <string name="chat_error_unknown">That chat destination is not registered on this device.</string>
+    <string name="chat_error_invalid_name">Enter a name other than Main (1–32 characters).</string>
+    <string name="chat_error_duplicate">A chat destination with that name already exists.</string>
+    <string name="chat_error_vm_changed">The connected Muse has changed.</string>
+    <string name="chat_error_unpaired">Pairing has changed.</string>
+    <string name="chat_error_disconnected">Connect to Muse and try again.</string>
+    <string name="chat_error_invalid_chats">Could not load chat destination settings.</string>
+    <string name="chat_error_busy">A chat destination change is already in progress.</string>
+    <string name="chat_error_create_unconfirmed">Could not confirm creation. Please check in Muse.</string>
+    <string name="chat_error_storage">Could not save the chat destination on this device.</string>
+    <string name="chat_error_confirmation_required">Confirmation is required before creating a chat.</string>
+
+    <string name="perm_expired">Canceled because the time limit expired</string>
+    <string name="perm_denied">Canceled because permission was not granted</string>
+    <string name="perm_unpaired">Canceled because pairing changed</string>
+    <string name="perm_no_media">No controllable music app is active</string>
+    <string name="perm_failed">Could not complete the action. Please try again</string>
+    <string name="perm_already_playing">Already playing</string>
+    <string name="perm_already_paused">Already paused</string>
+    <string name="perm_brightness_set">Screen brightness set to %1$d%%</string>
+    <string name="perm_no_track_info">No track title or artist information</string>
+    <string name="perm_play_sent">Requested playback</string>
+    <string name="perm_pause_sent">Requested pause</string>
+    <string name="perm_next_sent">Requested next track</string>
+    <string name="perm_previous_sent">Requested previous track</string>
+
+    <string name="token_not_set">Not set</string>
+    <string name="status_unpaired">Unpaired</string>
+    <string name="status_connected">%1$s connected</string>
+    <string name="status_waiting_connection">%1$s waiting to connect</string>
+    <string name="status_reconnecting">%1$s reconnecting…</string>
+    <string name="status_wifi_disconnected">Wi-Fi disconnected</string>
+    <string name="status_waiting_auth_refresh">Waiting to refresh auth</string>
+    <string name="status_waiting_vm">Waiting for VM</string>
+    <string name="ble_starting">Starting BLE advertising…</string>
+    <string name="ble_start_error">BLE start error: %1$s</string>
+    <string name="error_end_call_pending">Could not confirm call end; wake-word listening is paused</string>
+    <string name="error_mic_permission">Microphone permission is not granted</string>
+    <string name="error_cannot_load_chats">Cannot start call because chat destinations could not be loaded</string>
+    <string name="error_token_refresh_failed">Could not refresh token. Please try again shortly.</string>
+    <string name="error_fetch_vms_failed">Could not fetch Muse VMs (HTTP %1$s)</string>
+    <string name="error_connection_failed_short">connection failed</string>
+    <string name="error_wifi_disconnected">Wi-Fi is disconnected</string>
+    <string name="error_vm_id_unresolved">Could not resolve target Muse VM ID</string>
+    <string name="error_vm_connect_timeout">Timed out connecting to Muse VM. Please try again shortly.</string>
+    <string name="error_call_timeout">Call processing timed out</string>
+    <string name="error_call_failed">Call error: %1$s</string>
+    <string name="error_disconnected_short">disconnected</string>
+    <string name="error_token_rejected_retry">Token rejected by server. Retrying shortly.</string>
+    <string name="error_token_refresh_temp">Temporary token refresh failure. Retrying.</string>
+    <string name="error_remote_unpaired">Unpaired from Muse</string>
+    <string name="error_device_token_rejected">Device token rejected. Please pair again.</string>
+    <string name="error_input_overflow">Recording buffer limit exceeded while waiting for call connection</string>
+    <string name="preview_transcript">Good morning. It\'s sunny today with a high of 14°C. You have a design review scheduled at 10:00 AM. Are there any notes or items you\'d like to prepare?</string>
+
+    <string name="standby_date_pattern">EEE, MMM d</string>
+    <string name="cd_settings">Settings</string>
+    <string name="cd_night_mode">Night mode</string>
+    <string name="cd_normal_brightness">Normal brightness</string>
+    <string name="cd_talk_with_muse">Talk with Muse</string>
+    <string name="cd_back_to_standby">Back to standby</string>
+    <string name="cd_close">Close</string>
+    <string name="cd_wake_listening">Hey Muse voice standby</string>
+    <string name="cd_mic_off">Mic OFF</string>
+    <string name="cd_mic_on">Mic ON</string>
+
+    <string name="suspended_title">Muse is suspended</string>
+    <string name="suspended_subtitle">Open the official website on your phone or PC</string>
+    <string name="suspended_footer">Sign in with the same account. Echo Muse will reconnect automatically.</string>
+
+    <string name="standby_chat_load_error">Chat load error</string>
+    <string name="standby_action_repair">Start re-pairing</string>
+    <string name="standby_action_reconnect">Reconnect</string>
+    <string name="standby_action_unmute_top">Turn on mic with top button</string>
+    <string name="standby_action_tap_to_talk">Tap to talk</string>
+    <string name="standby_mic_off">Mic OFF</string>
+    <string name="standby_long_press_wifi">\nLong-press for Wi-Fi settings</string>
+
+    <string name="call_jump_latest">↓ Latest</string>
+    <string name="call_barge_in">Interrupt</string>
+    <string name="call_hangup">End</string>
+    <string name="call_mode_voice">Voice call</string>
+    <string name="call_mode_video_live">Video call  •  LIVE</string>
+    <string name="call_mode_video">Video call</string>
+    <string name="call_phase_connecting">Connecting</string>
+    <string name="call_phase_waking">Starting up (usually 5–15s)</string>
+    <string name="call_phase_countdown">Ending in %1$ds — speak to continue</string>
+    <string name="call_phase_listening">Listening</string>
+    <string name="call_phase_thinking">Thinking</string>
+    <string name="call_phase_speaking">%1$s is speaking</string>
+    <string name="call_prompt_speak">Go ahead, I\'m listening.</string>
+
+    <string name="settings_title">Settings</string>
+    <string name="settings_row_chat">Chat destination</string>
+    <string name="settings_row_call_mode">Call mode</string>
+    <string name="settings_mode_voice">Voice</string>
+    <string name="settings_mode_video">Video</string>
+    <string name="settings_row_wake">Wake with \"Hey Muse\"</string>
+    <string name="settings_row_sensitivity">Hey Muse sensitivity</string>
+    <string name="settings_sensitivity_low">Low</string>
+    <string name="settings_sensitivity_default">Normal</string>
+    <string name="settings_sensitivity_high">High</string>
+    <string name="settings_row_pairing">Bluetooth pairing</string>
+    <string name="settings_action_repair">Re-pair</string>
+    <string name="settings_row_token">SDK token</string>
+    <string name="settings_action_change">Change</string>
+    <string name="settings_chat_load_error">Load error</string>
+    <string name="settings_token_registered">Registered</string>
+    <string name="settings_token_unregistered">Not registered</string>
+    <string name="settings_pair_disconnected">Disconnected</string>
+
+    <string name="dialog_chat_picker_title">Chat destination from next call</string>
+    <string name="dialog_chat_new_button">+ New</string>
+    <string name="dialog_cancel">Cancel</string>
+    <string name="dialog_new_chat_hint">Local name on this device (e.g. Living Room)</string>
+    <string name="dialog_new_chat_title">Create side chat</string>
+    <string name="dialog_new_chat_message">This message will be sent to the new chat:\n\"%1$s\"</string>
+    <string name="dialog_new_chat_confirm">Create &amp; Switch</string>
+    <string name="dialog_token_counter_initial">0 / 48 chars (starts with mgst_)</string>
+    <string name="dialog_token_counter_valid">%1$d / 48 chars ✓ Valid format</string>
+    <string name="dialog_token_counter_progress">%1$d / 48 chars</string>
+    <string name="dialog_token_title">Enter Muse Gadget SDK token</string>
+    <string name="dialog_save">Save</string>
+    <string name="dialog_token_error_title">Invalid token format</string>
+    <string name="dialog_token_error_fallback">Invalid token</string>
+    <string name="dialog_retry_input">Re-enter</string>
+
+    <string name="setup_step1_header">SDK Token</string>
+    <string name="setup_step1_title">Register Token</string>
+    <string name="setup_step1_registered">Registered: %1$s\n(%2$s)</string>
+    <string name="setup_step1_prompt">Register a 48-character token (mgst_…) created under Settings &gt; SDK tokens at gadgets.muse.ai.</string>
+    <string name="setup_step1_next">Next: Pairing ▶</string>
+    <string name="setup_step1_enter_on_screen">Enter token on screen</string>
+    <string name="setup_step1_help_title">Registering from a PC</string>
+    <string name="setup_step1_help_body">Connect over USB and run this command in the repository root:\npwsh scripts/set-sdk-token.ps1 mgst_…</string>
+
+    <string name="setup_step2_header">Bluetooth Pairing</string>
+    <string name="setup_step2_open_status">📡 Open for pairing (%1$02d:%2$02d left)\n%3$s</string>
+    <string name="setup_step2_stop">Stop pairing</string>
+    <string name="setup_step2_repair_notice">Saved pairing data cannot be read. Completing re-pairing will replace it with a new registration.</string>
+    <string name="setup_step2_idle_notice">Start pairing to allow connections for 10 minutes.</string>
+    <string name="setup_step2_start_repair">Start re-pairing (10 min)</string>
+    <string name="setup_step2_start">Start pairing (10 min)</string>
+    <string name="setup_step2_back_token">◀ Token</string>
+    <string name="setup_step2_help_title">Connect from the Muse app on your phone</string>
+    <string name="setup_step2_help_body">Enable \"Allow community devices\" under Settings → Devices → Developer mode.\nSelect the device above from \"Add Device\" and confirm your current Wi-Fi connection.</string>
+
+    <string name="setup_step3_header">Connected</string>
+    <string name="setup_step3_title">✓ Paired with %1$s</string>
+    <string name="setup_step3_status">Node ID: %1$s\nStatus: %2$s</string>
+    <string name="setup_step3_start">Start Smart Display ▶</string>
+    <string name="setup_step3_help_title">How to use</string>
+    <string name="setup_step3_help_body">• Say \"Hey Muse\" or tap \"Tap to talk\" on the standby screen to start a live voice conversation.\n• Say \"Goodbye\" or tap \"End\" at the bottom right to return to the clock.</string>
+</resources>

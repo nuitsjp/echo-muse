@@ -10,13 +10,13 @@
 $ErrorActionPreference = 'Stop'
 $trimmed = $SdkToken.Trim()
 if ($trimmed -notmatch '^mgst_[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$') {
-    throw "SDKトークンの形式が不正です。gadgets.muse.ai で発行された 48文字の mgst_... トークンを指定してください。"
+    throw "Invalid SDK token format. Specify the 48-character mgst_... token issued at gadgets.muse.ai."
 }
 
 $adb = $null
 if ($AdbPath) {
     if (-not (Test-Path -LiteralPath $AdbPath)) {
-        throw "指定された adb が見つかりません: $AdbPath"
+        throw "The specified adb was not found: $AdbPath"
     }
     $adb = (Resolve-Path -LiteralPath $AdbPath).Path
 } else {
@@ -35,22 +35,22 @@ if ($AdbPath) {
     }
 }
 if (-not $adb) {
-    throw "adb.exe が見つかりません。C:\echo-unlock\platform-tools\adb.exe または Android SDK platform-tools を確認するか、-AdbPath で指定してください。"
+    throw "adb.exe was not found. Check C:\echo-unlock\platform-tools\adb.exe or Android SDK platform-tools, or specify its path with -AdbPath."
 }
 
-Write-Host "Echo Show 5 の Echo Muse へ SDKトークンを送信しています..."
+Write-Host "Sending the SDK token to Echo Muse on the Echo Show 5..."
 $out = (& $adb shell "am broadcast --include-stopped-packages -a jp.nuits.echomuse.ACTION_SET_TOKEN -n jp.nuits.echomuse/.service.AdminCommandReceiver --es token '$trimmed'") -join "`n"
 Write-Host $out
 if ($out -notmatch 'result=0' -or $out -notmatch 'data="OK:') {
-    throw "SDKトークンの設定に失敗しました。Echo Muse がインストールされているか確認してください: $out"
+    throw "Failed to set the SDK token. Make sure Echo Muse is installed: $out"
 }
 
 if ($OpenPairing) {
     & $adb shell "am start -n jp.nuits.echomuse/.ui.MainActivity" | Out-Null
-    Write-Host "BLEペアリング受付（10分間）を開始しています..."
+    Write-Host "Opening BLE pairing (10 minutes)..."
     $pout = (& $adb shell "am broadcast --include-stopped-packages -a jp.nuits.echomuse.ACTION_START_PAIRING -n jp.nuits.echomuse/.service.AdminCommandReceiver") -join "`n"
     Write-Host $pout
     if ($pout -notmatch 'result=0' -or $pout -notmatch 'data="OK:') {
-        throw "BLEペアリング受付の開始に失敗しました: $pout"
+        throw "Failed to open BLE pairing: $pout"
     }
 }
