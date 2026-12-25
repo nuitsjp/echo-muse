@@ -1,11 +1,8 @@
 package jp.nuits.echomuse.audio
 
-import android.annotation.SuppressLint
 import android.media.AudioAttributes
 import android.media.AudioFormat
-import android.media.AudioRecord
 import android.media.AudioTrack
-import android.media.MediaRecorder
 import jp.nuits.muse.protocol.RealtimeVoiceCall
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -17,7 +14,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 object EarconPlayer {
-    private const val SAMPLE_RATE = RealtimeVoiceCall.SAMPLE_RATE // 24000 Hz
+    private const val SAMPLE_RATE = RealtimeVoiceCall.SAMPLE_RATE
 
     private data class ToneSpec(
         val freqHz: Double,
@@ -31,7 +28,6 @@ object EarconPlayer {
         Thread(r, "echomuse-earcon").apply { isDaemon = true }
     }
 
-    // Distinct ascending 2-note chime (C5 -> G5, ~270ms) on "Hey Muse" detection / tap
     private val wakeChimePcm: ByteArray by lazy {
         synthesize(
             totalDurationMs = 270,
@@ -42,7 +38,6 @@ object EarconPlayer {
         )
     }
 
-    // Crisp soft bell ping (C6, ~130ms) when Muse server connection is ready and listening
     private val readyChimePcm: ByteArray by lazy {
         synthesize(
             totalDurationMs = 135,
@@ -52,7 +47,6 @@ object EarconPlayer {
         )
     }
 
-    // Warm descending 2-note chime (G5 -> C5, ~250ms) when voice call ends
     private val endChimePcm: ByteArray by lazy {
         synthesize(
             totalDurationMs = 250,
@@ -91,7 +85,6 @@ object EarconPlayer {
                     1.0
                 }
                 val env = attack * release * exp(-tone.decayRate * t)
-                // Fundamental + gentle 2nd harmonic for warm smart-speaker bell timber
                 val wave = 0.82 * sin(2.0 * PI * tone.freqHz * t) +
                     0.18 * sin(2.0 * PI * (tone.freqHz * 2.0) * t)
                 mix[outIdx] += tone.amplitude * env * wave
@@ -142,65 +135,6 @@ object EarconPlayer {
                 } catch (_: Exception) {
                 }
             }
-        }
-    }
-}
-
-class AndroidMic24kCapture {
-    private val minBuf = AudioRecord.getMinBufferSize(
-        RealtimeVoiceCall.SAMPLE_RATE,
-        AudioFormat.CHANNEL_IN_MONO,
-        AudioFormat.ENCODING_PCM_16BIT,
-    ).coerceAtLeast(RealtimeVoiceCall.FRAME_BYTES * 8)
-
-    @SuppressLint("MissingPermission")
-    fun openRecord(): AudioRecord {
-        val sources = intArrayOf(
-            MediaRecorder.AudioSource.VOICE_RECOGNITION,
-            MediaRecorder.AudioSource.MIC,
-        )
-        for (src in sources) {
-            try {
-                val rec = AudioRecord(
-                    src,
-                    RealtimeVoiceCall.SAMPLE_RATE,
-                    AudioFormat.CHANNEL_IN_MONO,
-                    AudioFormat.ENCODING_PCM_16BIT,
-                    minBuf * 2,
-                )
-                if (rec.state == AudioRecord.STATE_INITIALIZED) {
-                    return rec
-                }
-                rec.release()
-            } catch (_: Exception) {
-            }
-        }
-        throw IllegalStateException("マイク初期化に失敗しました（RECORD_AUDIO権限を確認してください）")
-    }
-
-    companion object {
-        fun shortsToLittleEndianBytes(shorts: ShortArray, count: Int = shorts.size): ByteArray {
-            val bytes = ByteArray(count * 2)
-            ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().put(shorts, 0, count)
-            return bytes
-        }
-
-        fun shortRms(shorts: ShortArray, count: Int): Int {
-            if (count <= 0) return 0
-            var sumSq = 0.0
-            for (i in 0 until count) {
-                val v = shorts[i].toDouble()
-                sumSq += v * v
-            }
-            return kotlin.math.sqrt(sumSq / count).toInt()
-        }
-
-        fun isPureDigitalSilence(shorts: ShortArray, count: Int): Boolean {
-            if (count <= 0) return true
-            for (i in 0 until count) {
-                if (shorts[i].toInt() != 0) return false
-            }
-            return true
         }
     }
 }
