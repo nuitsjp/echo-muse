@@ -17,7 +17,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 object EarconPlayer {
-    private const val SAMPLE_RATE = RealtimeVoiceCall.SAMPLE_RATE // 24000 Hz
+    private const val SAMPLE_RATE = RealtimeVoiceCall.SAMPLE_RATE
 
     private data class ToneSpec(
         val freqHz: Double,
@@ -31,7 +31,6 @@ object EarconPlayer {
         Thread(r, "echomuse-earcon").apply { isDaemon = true }
     }
 
-    // Distinct ascending 2-note chime (C5 -> G5, ~270ms) on "Hey Muse" detection / tap
     private val wakeChimePcm: ByteArray by lazy {
         synthesize(
             totalDurationMs = 270,
@@ -42,7 +41,6 @@ object EarconPlayer {
         )
     }
 
-    // Crisp soft bell ping (C6, ~130ms) when Muse server connection is ready and listening
     private val readyChimePcm: ByteArray by lazy {
         synthesize(
             totalDurationMs = 135,
@@ -52,7 +50,6 @@ object EarconPlayer {
         )
     }
 
-    // Warm descending 2-note chime (G5 -> C5, ~250ms) when voice call ends
     private val endChimePcm: ByteArray by lazy {
         synthesize(
             totalDurationMs = 250,
@@ -91,7 +88,6 @@ object EarconPlayer {
                     1.0
                 }
                 val env = attack * release * exp(-tone.decayRate * t)
-                // Fundamental + gentle 2nd harmonic for warm smart-speaker bell timber
                 val wave = 0.82 * sin(2.0 * PI * tone.freqHz * t) +
                     0.18 * sin(2.0 * PI * (tone.freqHz * 2.0) * t)
                 mix[outIdx] += tone.amplitude * env * wave
@@ -175,7 +171,7 @@ class AndroidMic24kCapture {
             } catch (_: Exception) {
             }
         }
-        throw IllegalStateException("マイク初期化に失敗しました（RECORD_AUDIO権限を確認してください）")
+        throw IllegalStateException("Failed to initialize microphone (check RECORD_AUDIO permission)")
     }
 
     companion object {

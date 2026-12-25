@@ -137,12 +137,12 @@ class PerimeterFrameView(context: android.content.Context) : View(context) {
 
         val baseColor = when (mode) {
             SignalMode.OFF -> return
-            SignalMode.CONNECTING -> 0xFF38BDF8.toInt() // Sky Blue
-            SignalMode.LISTENING -> 0xFF00D4FF.toInt() // Bright Cyan
-            SignalMode.THINKING -> 0xFFA78BFA.toInt() // Violet
-            SignalMode.SPEAKING -> 0xFF34D399.toInt() // Emerald
-            SignalMode.WARNING -> 0xFFF59E0B.toInt() // Amber
-            SignalMode.ERROR -> 0xFFEF4444.toInt() // Coral Red
+            SignalMode.CONNECTING -> 0xFF38BDF8.toInt()
+            SignalMode.LISTENING -> 0xFF00D4FF.toInt()
+            SignalMode.THINKING -> 0xFFA78BFA.toInt()
+            SignalMode.SPEAKING -> 0xFF34D399.toInt()
+            SignalMode.WARNING -> 0xFFF59E0B.toInt()
+            SignalMode.ERROR -> 0xFFEF4444.toInt()
         }
 
         val pulse = when (mode) {
@@ -259,14 +259,12 @@ class MainActivity : Activity() {
     private lateinit var perimeterView: PerimeterFrameView
     private lateinit var dimScrimView: View
 
-    // Mode containers
     private lateinit var standbyContainer: FrameLayout
     private lateinit var suspendedPanel: FrameLayout
     private lateinit var callContainer: FrameLayout
     private lateinit var setupContainer: FrameLayout
     private lateinit var settingsOverlay: FrameLayout
 
-    // Standby views
     private lateinit var micState: TextView
     private lateinit var talk: TextView
     private lateinit var walk: StandbyMotion
@@ -291,7 +289,6 @@ class MainActivity : Activity() {
     private lateinit var callName: TextView
     private lateinit var callMode: TextView
 
-    // Avatar & live H.264 media state
     private var loadedStillKey: String? = null
     private var loadedStillBitmap: Bitmap? = null
     private lateinit var callAvatarVideo: TextureView
@@ -304,7 +301,6 @@ class MainActivity : Activity() {
     private var lastLiveVideoW: Int = 0
     private var lastLiveVideoH: Int = 0
 
-    // Setup views
     private lateinit var setupStepHeader: TextView
     private lateinit var setupCloseBtn: TextView
     private lateinit var setupTitle: TextView
@@ -314,7 +310,6 @@ class MainActivity : Activity() {
     private lateinit var setupHelpTitle: TextView
     private lateinit var setupHelp: TextView
 
-    // Settings views
     private lateinit var tokenStatus: TextView
     private lateinit var pairStatus: TextView
     private lateinit var wakeSwitch: android.widget.Switch
@@ -330,7 +325,6 @@ class MainActivity : Activity() {
 
     companion object {
         private val TIME_FMT = DateTimeFormatter.ofPattern("HH:mm")
-        private val DATE_FMT = DateTimeFormatter.ofPattern("M月d日　EEEE", Locale.JAPANESE)
         private const val REQ_PERMISSIONS = 2001
     }
 
@@ -385,7 +379,7 @@ class MainActivity : Activity() {
         val command = permissions.takeOnReturn() ?: return
         uiScope.launch {
             val message = withContext(Dispatchers.IO) {
-                command.retry(SystemClock.elapsedRealtime()) { name, params, owner ->
+                command.retry(SystemClock.elapsedRealtime(), this@MainActivity) { name, params, owner ->
                     EchoMuseRuntime.executeDeviceCommand(name, params, owner)
                 }
             }
@@ -464,7 +458,7 @@ class MainActivity : Activity() {
                 }
             }
             ScreenStage.STANDBY -> {
-                // Resident smart-display screen: ignore stray Back gestures so the UI stays visible.
+                // Ignore Back on STANDBY so the resident display never leaves the screen.
                 return
             }
         }
@@ -571,7 +565,7 @@ class MainActivity : Activity() {
         setCompoundDrawables(image, null, null, null)
     }
 
-    // Pixel coordinates match the fixed 960 x 480 Echo Show panel.
+    // Pixel coordinates match the fixed 960x480 Echo Show panel.
     private fun FrameLayout.place(view: View, x: Int, y: Int, w: Int, h: Int) {
         addView(view, FrameLayout.LayoutParams(w, h).apply { leftMargin = x; topMargin = y })
     }
@@ -600,15 +594,19 @@ class MainActivity : Activity() {
             scaleType = ImageView.ScaleType.CENTER_CROP
         }, MATCH_PARENT, MATCH_PARENT)
         addView(View(context).apply { setBackgroundColor(0xB509152D.toInt()) }, MATCH_PARENT, MATCH_PARENT)
-        place(label("Echo Muse", 24, true).apply { icon(R.drawable.ic_wave, 34, mint) }, 36, 24, 180, 54)
-        place(roundButton(R.drawable.ic_gear, "設定") {
+        place(label(getString(R.string.app_name), 24, true).apply {
+            icon(R.drawable.ic_wave, 34, mint)
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            maxLines = 1
+        }, 36, 24, 240, 54)
+        place(roundButton(R.drawable.ic_gear, getString(R.string.cd_settings)) {
             renderSettings(EchoMuseRuntime.state.value)
             settingsOverlay.visibility = View.VISIBLE
         }, 866, 24, 54, 54)
-        place(label("Muse は休止中です", 46, true), 0, 91, 960, 66)
-        place(label("スマートフォンか PC で公式サイトを開いてください", 30), 0, 170, 960, 54)
+        place(label(getString(R.string.suspended_title), 46, true), 0, 91, 960, 66)
+        place(label(getString(R.string.suspended_subtitle), 30), 0, 170, 960, 54)
         place(label("muse.ai", 88, true).apply { setTextColor(mint) }, 0, 230, 960, 114)
-        place(label("同じアカウントでログインしてください。復帰後、自動で再接続します", 24), 0, 383, 960, 48)
+        place(label(getString(R.string.suspended_footer), 24), 0, 383, 960, 48)
     }
 
     private fun buildStandbyLayout() = FrameLayout(this).apply {
@@ -628,7 +626,7 @@ class MainActivity : Activity() {
         addView(panel, MATCH_PARENT, MATCH_PARENT)
         val brand = LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
-            chatLabel = label("Echo Muse", 24, true).apply {
+            chatLabel = label(getString(R.string.app_name), 24, true).apply {
                 icon(R.drawable.ic_wave, 34, mint)
                 gravity = Gravity.START or Gravity.CENTER_VERTICAL
                 maxLines = 1
@@ -639,9 +637,9 @@ class MainActivity : Activity() {
             addView(micState)
         }
         panel.place(brand, 40, 28, 310, 54)
-        standbyNightBtn = roundButton(R.drawable.ic_moon, "夜間モード") { EchoMuseRuntime.toggleNightDim() }
+        standbyNightBtn = roundButton(R.drawable.ic_moon, getString(R.string.cd_night_mode)) { EchoMuseRuntime.toggleNightDim() }
         panel.place(standbyNightBtn, 356, 28, 54, 54)
-        val gear = roundButton(R.drawable.ic_gear, "設定") {
+        val gear = roundButton(R.drawable.ic_gear, getString(R.string.cd_settings)) {
             walk.stop()
             renderSettings(EchoMuseRuntime.state.value)
             settingsOverlay.visibility = View.VISIBLE
@@ -678,7 +676,7 @@ class MainActivity : Activity() {
             background = roundedBg(Color.WHITE, 210f)
             outlineProvider = roundedOutline(210f)
             clipToOutline = true
-            contentDescription = "Muse と話す"
+            contentDescription = getString(R.string.cd_talk_with_muse)
         }
         portrait.place(standbyPrimaryCard, 14, 14, 420, 420)
         standbyAvatarImage = ImageView(context).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
@@ -692,6 +690,7 @@ class MainActivity : Activity() {
         standbyPrimaryCard.addView(standbyPrimaryTitle, MATCH_PARENT, MATCH_PARENT)
         talk = label("", 25, true).apply {
             setTextColor(ink)
+            maxLines = 1
             setOnClickListener { standbyPrimaryCard.performClick() }
         }
         panel.place(talk, 40, 372, 438, 74)
@@ -703,11 +702,17 @@ class MainActivity : Activity() {
         setBackgroundColor(0xFF11172E.toInt())
         callName = label("", 24, true).apply {
             gravity = Gravity.CENTER_VERTICAL
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
             icon(R.drawable.ic_wave, 34, mint)
         }
-        place(callName, 484, 28, 276, 54)
-        callMode = label("", 18).apply { setTextColor(0xFFB4C1DF.toInt()); gravity = Gravity.END or Gravity.CENTER_VERTICAL }
-        place(callMode, 768, 28, 152, 54)
+        place(callName, 484, 28, 236, 54)
+        callMode = label("", 18).apply {
+            setTextColor(0xFFB4C1DF.toInt())
+            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            maxLines = 1
+        }
+        place(callMode, 724, 28, 196, 54)
         val orb = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             gradientType = GradientDrawable.RADIAL_GRADIENT
@@ -788,11 +793,12 @@ class MainActivity : Activity() {
         }
         place(captionScrollView, 484, 146, 436, 220)
         jumpLatestBtn = TextView(context).apply {
-            text = "↓ 最新へ"
+            text = getString(R.string.call_jump_latest)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(0xFF0B0E14.toInt())
             gravity = Gravity.CENTER
+            maxLines = 1
             setPadding(dp(14), dp(8), dp(14), dp(8))
             background = roundedBg(0xFF38BDF8.toInt(), dp(20).toFloat())
             visibility = View.GONE
@@ -802,8 +808,8 @@ class MainActivity : Activity() {
                 captionScrollView.post { captionScrollView.fullScroll(View.FOCUS_DOWN) }
             }
         }
-        place(jumpLatestBtn, 755, 308, 160, 54)
-        bargeInBtn = label("割り込む", 22, true).apply {
+        place(jumpLatestBtn, 739, 308, 176, 54)
+        bargeInBtn = label(getString(R.string.call_barge_in), 22, true).apply {
             setTextColor(ink)
             background = roundedBg(mint, 32f)
             setOnClickListener {
@@ -811,11 +817,11 @@ class MainActivity : Activity() {
             }
         }
         place(bargeInBtn, 484, 382, 190, 64)
-        val hangup = label("終了", 23, true).apply {
+        val hangup = label(getString(R.string.call_hangup), 23, true).apply {
             background = roundedBg(0xFFFA686D.toInt(), 32f)
             setTextColor(0xFF240D14.toInt())
             icon(R.drawable.ic_phone, 26, 0xFF240D14.toInt())
-            setPadding(33, 0, 33, 0)
+            setPadding(30, 0, 30, 0)
             setOnClickListener { EchoMuseRuntime.hangupCall() }
         }
         place(hangup, 766, 382, 154, 64)
@@ -825,7 +831,7 @@ class MainActivity : Activity() {
         visibility = View.GONE
         setupStepHeader = label("", 30, true).apply { gravity = Gravity.CENTER_VERTICAL }
         place(setupStepHeader, 40, 28, 750, 54)
-        setupCloseBtn = roundButton(R.drawable.ic_close, "待機へ戻る") { EchoMuseRuntime.openSetupStep(null) }
+        setupCloseBtn = roundButton(R.drawable.ic_close, getString(R.string.cd_back_to_standby)) { EchoMuseRuntime.openSetupStep(null) }
         place(setupCloseBtn, 866, 28, 54, 54)
         setupTitle = label("", 26, true)
         place(setupTitle, 40, 94, 880, 44)
@@ -857,8 +863,10 @@ class MainActivity : Activity() {
         setBackgroundColor(0xFF11172E.toInt())
         visibility = View.GONE
         isClickable = true
-        place(label("設定", 30, true), 40, 28, 62, 54)
-        place(roundButton(R.drawable.ic_close, "閉じる") { overlay.visibility = View.GONE }, 866, 28, 54, 54)
+        place(label(getString(R.string.settings_title), 30, true).apply {
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+        }, 40, 28, 400, 54)
+        place(roundButton(R.drawable.ic_close, getString(R.string.cd_close)) { overlay.visibility = View.GONE }, 866, 28, 54, 54)
         fun row(title: String, y: Int): LinearLayout {
             val line = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
             line.addView(label(title, 22).apply { gravity = Gravity.CENTER_VERTICAL }, LinearLayout.LayoutParams(0, 62, 1f))
@@ -875,41 +883,44 @@ class MainActivity : Activity() {
             addView(button, LinearLayout.LayoutParams(WRAP_CONTENT, 48).apply { marginStart = 14 })
             return button
         }
-        chatButton = row("会話先", 82).option("") { showChatPicker() }.apply {
+        chatButton = row(getString(R.string.settings_row_chat), 82).option("") { showChatPicker() }.apply {
             maxWidth = 590
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }
-        val modes = row("通話モード", 146)
-        modeButtons = listOf("音声", "映像").mapIndexed { index, name ->
+        val modes = row(getString(R.string.settings_row_call_mode), 146)
+        modeButtons = listOf(getString(R.string.settings_mode_voice), getString(R.string.settings_mode_video)).mapIndexed { index, name ->
             modes.option(name) {
                 if (EchoMuseRuntime.state.value.videoCallEnabled != (index == 1)) EchoMuseRuntime.toggleVideoCallMode()
             }
         }
         wakeSwitch = android.widget.Switch(context).apply {
-            contentDescription = "Hey Muse の音声待受"
+            contentDescription = getString(R.string.cd_wake_listening)
             thumbTintList = android.content.res.ColorStateList(
                 arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(mint, Color.LTGRAY))
             switchMinWidth = 70
             setOnClickListener { EchoMuseRuntime.setWakeWordEnabled(isChecked) }
         }
-        row("「Hey Muse」で呼び出す", 210).addView(wakeSwitch, 80, 60)
-        val sensitivity = row("Hey Muse の感度", 274)
-        sensitivityButtons = mapOf(WakeSensitivity.LOW to "低", WakeSensitivity.DEFAULT to "標準",
-            WakeSensitivity.HIGH to "高").mapValues { (level, name) ->
+        row(getString(R.string.settings_row_wake), 210).addView(wakeSwitch, 80, 60)
+        val sensitivity = row(getString(R.string.settings_row_sensitivity), 274)
+        sensitivityButtons = mapOf(
+            WakeSensitivity.LOW to getString(R.string.settings_sensitivity_low),
+            WakeSensitivity.DEFAULT to getString(R.string.settings_sensitivity_default),
+            WakeSensitivity.HIGH to getString(R.string.settings_sensitivity_high),
+        ).mapValues { (level, name) ->
             sensitivity.option(name) { EchoMuseRuntime.setWakeSensitivity(level) }
         }
-        val pairing = row("Bluetooth ペアリング", 338)
+        val pairing = row(getString(R.string.settings_row_pairing), 338)
         pairStatus = label("", 17).apply { setTextColor(0xFFB4C1DF.toInt()) }
         pairing.addView(pairStatus)
-        pairing.option("再ペアリング") {
+        pairing.option(getString(R.string.settings_action_repair)) {
             overlay.visibility = View.GONE
             EchoMuseRuntime.openSetupStep(2)
         }
-        val token = row("SDKトークン", 402)
+        val token = row(getString(R.string.settings_row_token), 402)
         tokenStatus = label("", 17).apply { setTextColor(0xFFB4C1DF.toInt()) }
         token.addView(tokenStatus)
-        token.option("変更") {
+        token.option(getString(R.string.settings_action_change)) {
             overlay.visibility = View.GONE
             showTokenInputDialog()
         }
@@ -927,32 +938,33 @@ class MainActivity : Activity() {
     private fun showChatPicker() {
         val state = EchoMuseRuntime.state.value
         val chats = state.chats ?: return
-        val names = (listOf(ChatTargets.MAIN) + chats.threads.keys).toTypedArray()
+        val keys = listOf(ChatTargets.MAIN) + chats.threads.keys
+        val labels = (listOf(getString(R.string.chat_main)) + chats.threads.keys).toTypedArray()
         AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setTitle("次の通話から使う会話先")
-            .setSingleChoiceItems(names, names.indexOf(chats.selected)) { dialog, index ->
+            .setTitle(getString(R.string.dialog_chat_picker_title))
+            .setSingleChoiceItems(labels, keys.indexOf(chats.selected)) { dialog, index ->
                 dialog.dismiss()
-                applyChat(state.pairedOwnerKey, names[index])
+                applyChat(state.pairedOwnerKey, keys[index])
             }
-            .setNeutralButton("＋ 新規作成") { _, _ -> showNewChat(state.pairedOwnerKey) }
-            .setNegativeButton("キャンセル", null)
+            .setNeutralButton(getString(R.string.dialog_chat_new_button)) { _, _ -> showNewChat(state.pairedOwnerKey) }
+            .setNegativeButton(getString(R.string.dialog_cancel), null)
             .showChatDialog()
     }
 
     private fun showNewChat(owner: String) {
         val input = EditText(this).apply {
-            hint = "この端末での呼び名（例　リビング）"
+            hint = getString(R.string.dialog_new_chat_hint)
             setSingleLine()
         }
         AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setTitle("サイドチャットを作成")
-            .setMessage("新しいチャットに次の文を送ります。\n「${ChatTargets.FIRST_MESSAGE}」")
+            .setTitle(getString(R.string.dialog_new_chat_title))
+            .setMessage(getString(R.string.dialog_new_chat_message, getString(R.string.chat_first_message)))
             .setView(FrameLayout(this).apply {
                 setPadding(24, 8, 24, 0)
                 addView(input, MATCH_PARENT, WRAP_CONTENT)
             })
-            .setPositiveButton("作成して切り替え") { _, _ -> applyChat(owner, input.text.toString(), ChatAction.CREATE_AND_SELECT) }
-            .setNegativeButton("キャンセル", null)
+            .setPositiveButton(getString(R.string.dialog_new_chat_confirm)) { _, _ -> applyChat(owner, input.text.toString(), ChatAction.CREATE_AND_SELECT) }
+            .setNegativeButton(getString(R.string.dialog_cancel), null)
             .showChatDialog()
     }
 
@@ -972,7 +984,7 @@ class MainActivity : Activity() {
             setPadding(dp(18), dp(10), dp(18), dp(6))
         }
         val counterText = TextView(this).apply {
-            text = "0 / 48 文字（先頭 mgst_）"
+            text = getString(R.string.dialog_token_counter_initial)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             setTextColor(0xFF94A3B8.toInt())
         }
@@ -991,7 +1003,10 @@ class MainActivity : Activity() {
                 override fun afterTextChanged(s: Editable?) {
                     val str = s?.toString()?.trim() ?: ""
                     val ok = GadgetStateStore.isValidSdkToken(str)
-                    counterText.text = if (ok) "${str.length} / 48 文字 ✓ 有効な形式" else "${str.length} / 48 文字"
+                    counterText.text = getString(
+                        if (ok) R.string.dialog_token_counter_valid else R.string.dialog_token_counter_progress,
+                        str.length,
+                    )
                     counterText.setTextColor(if (ok) 0xFF34D399.toInt() else 0xFF94A3B8.toInt())
                 }
             })
@@ -1000,20 +1015,24 @@ class MainActivity : Activity() {
         container.addView(input)
 
         AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setTitle("Muse Gadget SDKトークンを入力")
+            .setTitle(getString(R.string.dialog_token_title))
             .setView(container)
-            .setPositiveButton("保存") { _, _ ->
+            .setPositiveButton(getString(R.string.dialog_save)) { _, _ ->
                 val res = EchoMuseRuntime.setSdkToken(input.text.toString())
                 if (res.isFailure) {
+                    val errMsg = when (val ex = res.exceptionOrNull()) {
+                        is IllegalArgumentException, null -> getString(R.string.dialog_token_error_fallback)
+                        else -> ex.message ?: getString(R.string.dialog_token_error_fallback)
+                    }
                     AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                        .setTitle("トークン形式エラー")
-                        .setMessage(res.exceptionOrNull()?.message ?: "無効なトークンです")
-                        .setPositiveButton("再入力") { _, _ -> showTokenInputDialog() }
-                        .setNegativeButton("キャンセル", null)
+                        .setTitle(getString(R.string.dialog_token_error_title))
+                        .setMessage(errMsg)
+                        .setPositiveButton(getString(R.string.dialog_retry_input)) { _, _ -> showTokenInputDialog() }
+                        .setNegativeButton(getString(R.string.dialog_cancel), null)
                         .show()
                 }
             }
-            .setNegativeButton("キャンセル", null)
+            .setNegativeButton(getString(R.string.dialog_cancel), null)
             .show()
     }
 
@@ -1021,7 +1040,7 @@ class MainActivity : Activity() {
         if (!::clockTextView.isInitialized) return
         val now = LocalDateTime.now()
         val timeText = TIME_FMT.format(now)
-        val dateText = DATE_FMT.format(now)
+        val dateText = DateTimeFormatter.ofPattern(getString(R.string.standby_date_pattern), Locale.getDefault()).format(now)
         if (clockTextView.text.toString() != timeText) {
             clockTextView.text = timeText
         }
@@ -1050,7 +1069,6 @@ class MainActivity : Activity() {
             lastRenderedStage = stage
             applyImmersiveFullscreen()
             if (stage == ScreenStage.CALL) {
-                // Always dismiss settings overlay when a call starts so the Hang-up button is never covered.
                 settingsOverlay.visibility = View.GONE
                 userScrolledUp = false
                 jumpLatestBtn.visibility = View.GONE
@@ -1067,7 +1085,6 @@ class MainActivity : Activity() {
             window.attributes = lp
         }
 
-        // Perimeter frame signal
         val sig = when {
             st.callPhase == CallPhase.CONNECTING || st.callPhase == CallPhase.WAKING_VM ->
                 PerimeterFrameView.SignalMode.CONNECTING
@@ -1088,7 +1105,7 @@ class MainActivity : Activity() {
         setupContainer.visibility = if (stage == ScreenStage.SETUP) View.VISIBLE else View.GONE
 
         if (stage != ScreenStage.STANDBY || showSuspended) walk.stop()
-        // The live H.264 decoder and local avatar clips share the hardware decoder.
+        // Live H.264 and avatar clips share the hardware decoder, so release the clip first.
         if (stage == ScreenStage.SETUP || (stage == ScreenStage.CALL && st.videoCallEnabled)) releaseClip()
         ensureStillBitmapLoaded(st.avatarAssets)
 
@@ -1102,8 +1119,8 @@ class MainActivity : Activity() {
 
     private fun renderStandby(st: EchoMuseUiState) {
         val label = when (val selected = st.chats?.selected) {
-            ChatTargets.MAIN -> "Echo Muse"
-            null -> "会話先の読込エラー"
+            ChatTargets.MAIN -> getString(R.string.app_name)
+            null -> getString(R.string.standby_chat_load_error)
             else -> selected
         }
         if (chatLabel.text != label) chatLabel.text = label
@@ -1112,13 +1129,13 @@ class MainActivity : Activity() {
         standbyPrimaryCard.isEnabled = !blocked
         talk.isEnabled = !blocked
         val action = when (st.errorSeverity) {
-            ErrorSeverity.AUTH_REQUIRED -> "再ペアリングを開始"
-            ErrorSeverity.NETWORK_WARNING -> "再接続"
-            else -> if (blocked) "本体上部のボタンでマイクをON" else "タップして話す"
+            ErrorSeverity.AUTH_REQUIRED -> getString(R.string.standby_action_repair)
+            ErrorSeverity.NETWORK_WARNING -> getString(R.string.standby_action_reconnect)
+            else -> if (blocked) getString(R.string.standby_action_unmute_top) else getString(R.string.standby_action_tap_to_talk)
         }
         if (talk.text != action) {
             talk.text = action
-            val inset = if (blocked || st.errorSeverity != ErrorSeverity.NONE) 0 else 109
+            val inset = if (blocked || st.errorSeverity != ErrorSeverity.NONE) 16 else 96
             talk.setPadding(inset, 0, inset, 0)
             talk.background = roundedBg(if (blocked) 0x20FFFFFF else mint, 37f)
             talk.setTextColor(if (blocked) Color.WHITE else ink)
@@ -1127,8 +1144,8 @@ class MainActivity : Activity() {
         }
         if (micState.tag != muted) {
             micState.tag = muted
-            micState.text = if (muted) "マイクOFF" else ""
-            micState.contentDescription = if (muted) "マイクOFF" else "マイクON"
+            micState.text = if (muted) getString(R.string.standby_mic_off) else ""
+            micState.contentDescription = if (muted) getString(R.string.cd_mic_off) else getString(R.string.cd_mic_on)
             micState.setTextColor(0xFFFF949A.toInt())
             micState.icon(if (muted) R.drawable.ic_muted else R.drawable.ic_mic, 25,
                 if (muted) 0xFFFF949A.toInt() else mint)
@@ -1136,7 +1153,7 @@ class MainActivity : Activity() {
         if (standbyNightBtn.tag != st.nightDimEnabled) {
             standbyNightBtn.tag = st.nightDimEnabled
             standbyNightBtn.icon(if (st.nightDimEnabled) R.drawable.ic_sun else R.drawable.ic_moon, 26)
-            standbyNightBtn.contentDescription = if (st.nightDimEnabled) "通常の明るさ" else "夜間モード"
+            standbyNightBtn.contentDescription = if (st.nightDimEnabled) getString(R.string.cd_normal_brightness) else getString(R.string.cd_night_mode)
         }
         pinnedNoticeView.text = st.pinnedNotice.ifEmpty { if (!st.linkConnected) st.linkStatusText else "" }
         val hasAvatar = st.errorSeverity == ErrorSeverity.NONE && st.avatarAssets.hasAnyMedia
@@ -1158,7 +1175,7 @@ class MainActivity : Activity() {
             standbyAvatarVideo.visibility = View.GONE
             standbyAvatarImage.visibility = View.GONE
             standbyPrimaryTitle.text = st.errorMessage.ifEmpty { st.museName } +
-                if (st.errorSeverity == ErrorSeverity.NETWORK_WARNING) "\n長押しでWi-Fi設定" else ""
+                if (st.errorSeverity == ErrorSeverity.NETWORK_WARNING) getString(R.string.standby_long_press_wifi) else ""
             standbyPrimaryCard.setOnClickListener {
                 when (st.errorSeverity) {
                     ErrorSeverity.AUTH_REQUIRED -> EchoMuseRuntime.openSetupStep(2)
@@ -1179,22 +1196,21 @@ class MainActivity : Activity() {
     private fun renderCall(st: EchoMuseUiState) {
         callName.text = st.museName
         callMode.text = when {
-            !st.videoCallEnabled -> "音声通話"
-            st.liveVideoActive -> "映像通話  •  LIVE"
-            else -> "映像通話"
+            !st.videoCallEnabled -> getString(R.string.call_mode_voice)
+            st.liveVideoActive -> getString(R.string.call_mode_video_live)
+            else -> getString(R.string.call_mode_video)
         }
         val countdown = st.callPhase == CallPhase.LISTENING && st.hangupSeconds > 0
         callHeaderText.setTextColor(if (countdown) 0xFFFFD38A.toInt() else mint)
         callHeaderText.text = when (st.callPhase) {
-            CallPhase.CONNECTING -> "接続中"
-            CallPhase.WAKING_VM -> "起動しています（通常5〜15秒）"
-            CallPhase.LISTENING -> if (countdown) "あと${st.hangupSeconds}秒で終了　話すと続きます" else "聞いています"
-            CallPhase.THINKING -> "考えています"
-            CallPhase.SPEAKING -> "${st.museName} が話しています"
+            CallPhase.CONNECTING -> getString(R.string.call_phase_connecting)
+            CallPhase.WAKING_VM -> getString(R.string.call_phase_waking)
+            CallPhase.LISTENING -> if (countdown) getString(R.string.call_phase_countdown, st.hangupSeconds) else getString(R.string.call_phase_listening)
+            CallPhase.THINKING -> getString(R.string.call_phase_thinking)
+            CallPhase.SPEAKING -> getString(R.string.call_phase_speaking, st.museName)
             CallPhase.IDLE -> ""
         }
-        // TextureView creates its surface only when drawn, and INVISIBLE views are never drawn. Keep it
-        // VISIBLE for the whole video call, and hide it (and any stale frame) behind the cover until live.
+        // TextureView only creates its surface while VISIBLE, so a cover hides it until live video starts.
         val live = st.videoCallEnabled && st.liveVideoActive
         callLiveVideoView.visibility = if (st.videoCallEnabled) View.VISIBLE else View.GONE
         callLiveVideoCover.visibility = if (live) View.GONE else View.VISIBLE
@@ -1218,7 +1234,7 @@ class MainActivity : Activity() {
         stageVisualizer.visibility = if (visualize) View.VISIBLE else View.GONE
         if (visualize) stageVisualizer.updateState(st.callPhase, st.micRms)
         val transcript = st.transcriptText.ifBlank {
-            if (st.callPhase == CallPhase.LISTENING) "どうぞ、お話しください。" else ""
+            if (st.callPhase == CallPhase.LISTENING) getString(R.string.call_prompt_speak) else ""
         }
         if (transcript != lastRenderedTranscript) {
             lastRenderedTranscript = transcript
@@ -1235,69 +1251,69 @@ class MainActivity : Activity() {
         setupPrimaryBtn.background = roundedBg(if (step == 2 && st.pairingWindowOpen) 0xFFF59E0B.toInt() else mint, 30f)
         when (step) {
             1 -> {
-                setupStepHeader.text = "SDKトークン"
-                setupTitle.text = "トークンの登録"
+                setupStepHeader.text = getString(R.string.setup_step1_header)
+                setupTitle.text = getString(R.string.setup_step1_title)
                 setupStatus.text = if (st.hasSdkToken) {
-                    "登録済み: ${st.sdkTokenMasked}\n(${st.sdkTokenFingerprint})"
+                    getString(R.string.setup_step1_registered, st.sdkTokenMasked, st.sdkTokenFingerprint)
                 } else {
-                    "gadgets.muse.ai の Settings > SDK tokens で発行した 48文字のトークン（mgst_...）を登録してください。"
+                    getString(R.string.setup_step1_prompt)
                 }
                 if (st.hasSdkToken) {
-                    setupPrimaryBtn.text = "次へ：ペアリング ▶"
+                    setupPrimaryBtn.text = getString(R.string.setup_step1_next)
                     setupPrimaryBtn.setOnClickListener { EchoMuseRuntime.openSetupStep(2) }
                     setupSecondaryBtn.visibility = View.VISIBLE
-                    setupSecondaryBtn.text = "変更"
+                    setupSecondaryBtn.text = getString(R.string.settings_action_change)
                     setupSecondaryBtn.setOnClickListener { showTokenInputDialog() }
                 } else {
-                    setupPrimaryBtn.text = "画面でトークンを入力"
+                    setupPrimaryBtn.text = getString(R.string.setup_step1_enter_on_screen)
                     setupPrimaryBtn.setOnClickListener { showTokenInputDialog() }
                     setupSecondaryBtn.visibility = View.GONE
                 }
 
-                setupHelpTitle.text = "PCから登録する場合"
-                setupHelp.text = "USBで接続し、リポジトリ直下で次のコマンドを実行します。\npwsh scripts/set-sdk-token.ps1 mgst_..."
+                setupHelpTitle.text = getString(R.string.setup_step1_help_title)
+                setupHelp.text = getString(R.string.setup_step1_help_body)
             }
             2 -> {
-                setupStepHeader.text = "Bluetooth ペアリング"
+                setupStepHeader.text = getString(R.string.setup_step2_header)
                 setupTitle.text = "${st.bleName}"
                 if (st.pairingWindowOpen) {
                     val mm = st.pairingRemainingSec / 60
                     val ss = st.pairingRemainingSec % 60
-                    setupStatus.text = "📡 受付中（残り %02d:%02d）\n%s".format(mm, ss, st.pairingStatusText)
-                    setupPrimaryBtn.text = "受付を停止"
+                    setupStatus.text = getString(R.string.setup_step2_open_status, mm, ss, st.pairingStatusText)
+                    setupPrimaryBtn.text = getString(R.string.setup_step2_stop)
 
                     setupPrimaryBtn.setOnClickListener { EchoMuseRuntime.stopBlePairing() }
                 } else {
                     setupStatus.text = st.pairingStatusText.ifEmpty {
-                        if (st.needsPairingRepair) "保存した登録情報を読み込めません。再ペアリングが完了すると新しい登録に置き換わります。"
-                        else "受付を開始すると、10分間接続できます。"
+                        if (st.needsPairingRepair) getString(R.string.setup_step2_repair_notice)
+                        else getString(R.string.setup_step2_idle_notice)
                     }
-                    setupPrimaryBtn.text = if (st.isPaired || st.needsPairingRepair) "再ペアリングを開始（10分間）" else "受付を開始（10分間）"
+                    setupPrimaryBtn.text = getString(
+                        if (st.isPaired || st.needsPairingRepair) R.string.setup_step2_start_repair else R.string.setup_step2_start,
+                    )
                     setupPrimaryBtn.setOnClickListener { EchoMuseRuntime.startBlePairing(force = st.isPaired) }
                 }
                 setupSecondaryBtn.visibility = View.VISIBLE
-                setupSecondaryBtn.text = "◀ トークン"
+                setupSecondaryBtn.text = getString(R.string.setup_step2_back_token)
                 setupSecondaryBtn.setOnClickListener {
                     EchoMuseRuntime.stopBlePairing()
                     EchoMuseRuntime.openSetupStep(1)
                 }
 
-                setupHelpTitle.text = "スマホの Muse アプリで接続"
-                setupHelp.text = "Settings → Devices → Developer mode で「Allow community devices」を有効にします。\n" +
-                    "「Add Device」から上のデバイスを選び、現在の Wi-Fi 接続を確認してください。"
+                setupHelpTitle.text = getString(R.string.setup_step2_help_title)
+                setupHelp.text = getString(R.string.setup_step2_help_body)
             }
             else -> {
-                setupStepHeader.text = "接続完了"
-                setupTitle.text = "✓ ${st.museName} とペアリング完了"
-                setupStatus.text = "ノードID: ${st.nodeId}\n状態: ${st.linkStatusText}"
-                setupPrimaryBtn.text = "スマートディスプレイを開始 ▶"
+                setupStepHeader.text = getString(R.string.setup_step3_header)
+                setupTitle.text = getString(R.string.setup_step3_title, st.museName)
+                setupStatus.text = getString(R.string.setup_step3_status, st.nodeId, st.linkStatusText)
+                setupPrimaryBtn.text = getString(R.string.setup_step3_start)
 
                 setupPrimaryBtn.setOnClickListener { EchoMuseRuntime.openSetupStep(null) }
                 setupSecondaryBtn.visibility = View.GONE
 
-                setupHelpTitle.text = "使い方"
-                setupHelp.text = "・「Hey Muse」と話しかけるか、待機画面の「タップして話す」を押すとリアルタイム音声対話が始まります。\n" +
-                    "・「さようなら」と言うか右下の「終了」を押すと待機時計に戻ります。"
+                setupHelpTitle.text = getString(R.string.setup_step3_help_title)
+                setupHelp.text = getString(R.string.setup_step3_help_body)
             }
         }
     }
@@ -1310,13 +1326,18 @@ class MainActivity : Activity() {
             setTextColor(if (selected) ink else Color.WHITE)
             background = if (selected) roundedBg(mint, 24f) else roundedBg(0x12FFFFFF, 24f, 0x2BFFFFFF, 1)
         }
-        chatButton.text = st.chats?.let { it.selected + "  ▾" } ?: "読み込みエラー"
+        val selectedChat = st.chats?.selected
+        chatButton.text = when (selectedChat) {
+            null -> getString(R.string.settings_chat_load_error)
+            ChatTargets.MAIN -> getString(R.string.chat_main) + "  ▾"
+            else -> selectedChat + "  ▾"
+        }
         chatButton.isEnabled = st.isPaired && st.chats != null
         wakeSwitch.isChecked = st.wakeWordEnabled
         sensitivityButtons.forEach { (level, button) -> button.selectOption(level == st.wakeSensitivity) }
         modeButtons.forEachIndexed { i, button -> button.selectOption((i == 1) == st.videoCallEnabled) }
-        tokenStatus.text = if (st.hasSdkToken) "登録済み" else "未登録"
-        pairStatus.text = st.bleName + " ・ " + if (st.isPaired) st.linkStatusText else "未接続"
+        tokenStatus.text = if (st.hasSdkToken) getString(R.string.settings_token_registered) else getString(R.string.settings_token_unregistered)
+        pairStatus.text = st.bleName + " • " + if (st.isPaired) st.linkStatusText else getString(R.string.settings_pair_disconnected)
     }
 
     private fun stillCacheKey(assets: AvatarAssets): String? {

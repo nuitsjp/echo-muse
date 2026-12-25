@@ -1,71 +1,71 @@
-# Echo Muse が利用する Gadget SDK の範囲
+# Scope of the Gadget SDK used by Echo Muse
 
-Meta の `muse-gadget-sdk` に対する仕様追随、公式テストベクター・Python 実装との相互運用検証、および `libmuse_opus.so` / `libmuse_wakeword.so` のビルドは [`nuitsjp/muse-gadget-android`](https://github.com/nuitsjp/muse-gadget-android) リポジトリ側で行う。
-`echo-muse` は `settings.gradle.kts` で `com.github.nuitsjp.muse-gadget-android` グループに限定した JitPack リポジトリを宣言し、`app/build.gradle.kts` から `media-rtc`（`core` を推移的に含む）と `wakeword` のバージョンを指定して取り込む。
+Tracking specification changes in Meta's `muse-gadget-sdk`, verifying interoperability with the official test vectors and Python implementation, and building `libmuse_opus.so` / `libmuse_wakeword.so` are all handled in the [`nuitsjp/muse-gadget-android`](https://github.com/nuitsjp/muse-gadget-android) repository.
+In `settings.gradle.kts`, `echo-muse` declares a JitPack repository restricted to the `com.github.nuitsjp.muse-gadget-android` group. It pulls in `media-rtc` (which transitively includes `core`) and `wakeword` at the versions specified in `app/build.gradle.kts`.
 
-## 対象
+## Scope
 
-- 通信・認証（Noise XX、Protobuf、BLE Community Pairing v5、VM 選択、Device API、Link、クラッシュレポート送信）、音声・映像通話（24kHz PCM・Opus・ICE-lite STUN・SRTP/SRTCP・MediaCodec H.264 デコード）、アバター同期、効果音再生（`sound.play`）、ウェイクワード推論は `muse-gadget-android` の公開 API を利用する。
-- チャット本文の抽出、汎用的な端末の遠隔操作、Wi-Fi 設定、他機種のファームウェアは対象外。Echo Muse は `echomuse.health`（利用中の `muse-gadget-android` タグを返す `sdk_version` を含む）、`display.card`、`sound.play`、`device.guide` と以下の端末操作コマンドを公開する（`device.*` は SDK 予約接頭辞のため `device.health` は `echomuse.health` に改名した）。
-- `SavedPairing` は `pairing_id` フィールドを必須とする。`pairing_id` を持たない旧形式の `pairing.json` は読み込まれないため、更新後は再ペアリングが必要。
+- Echo Muse uses the public API of `muse-gadget-android` for communication and authentication (Noise XX, Protobuf, BLE Community Pairing v5, VM selection, Device API, Link, and crash report submission), voice and video calls (24 kHz PCM, Opus, ICE-lite STUN, SRTP/SRTCP, and MediaCodec H.264 decoding), avatar sync, sound effect playback (`sound.play`), and wake-word inference.
+- Extracting chat message text, general-purpose remote device control, Wi-Fi configuration, and firmware for other models are out of scope. Echo Muse exposes `echomuse.health` (including `sdk_version`, which returns the `muse-gadget-android` tag in use), `display.card`, `sound.play`, `device.guide`, and the device control commands below. `device.health` was renamed to `echomuse.health` because `device.*` is a prefix reserved by the SDK.
+- `SavedPairing` requires the `pairing_id` field. Old-format `pairing.json` files without `pairing_id` are not loaded, so re-pairing is required after updating.
 
-## 効果音・通知音の再生（`sound.play`）
+## Playing sound effects and notification sounds (`sound.play`)
 
-`muse-gadget-android` の `AndroidSoundPlayer` と `LinkSession.soundPlayCommand` により、`sound.play` コマンドを公開する。
+The `sound.play` command is exposed through `AndroidSoundPlayer` and `LinkSession.soundPlayCommand` in `muse-gadget-android`.
 
-- Muse の VM 上にある MP3 ファイルを `/fs/raw/` 経由で取得して再生する（最大 512 KiB、最長 30 秒）。
-- 同時再生は 1 件のみで、再生中の重複要求は `busy` を返す。音声通話開始・制御接続終了・アンペアリング・サービス終了時に `AndroidSoundPlayer.close()` で再生を停止してリソースを解放する。
+- It fetches an MP3 file from the Muse VM via `/fs/raw/` and plays it (up to 512 KiB and 30 seconds).
+- Only one sound can play at a time; overlapping requests during playback return `busy`. When a voice call starts, the control connection ends, the device is unpaired, or the service stops, `AndroidSoundPlayer.close()` stops playback and releases resources.
 
-## メディア再生
+## Media playback
 
-LineageOS の「通知へのアクセス」で Echo Muse を許可すると、Android が最優先とするアクティブな MediaSession を操作できる。通知の内容は使用しない。
+When Echo Muse is allowed under "Notification access" in LineageOS, it can control the active MediaSession that Android gives the highest priority. Notification content is not used.
 
-- `media.play`、`media.pause`、`media.next`、`media.previous` は再生、一時停止、次の曲、前の曲をプレーヤーに要求する。`sent` は操作の送信を示す。
-- `media.now_playing` は再生状態と、プレーヤーが提供する曲名・アーティスト名を返す。
+- `media.play`, `media.pause`, `media.next`, and `media.previous` ask the player to play, pause, skip to the next track, and return to the previous track. `sent` indicates that the action was sent.
+- `media.now_playing` returns the playback state and the track title and artist name provided by the player.
 
-いずれも引数は不要。アクティブなセッションがない場合はアプリを起動せずエラーを返す。
+None of these commands take arguments. If there is no active session, they return an error without launching an app.
 
-## 音量と画面の明るさ
+## Volume and screen brightness
 
-どちらも `percent` に 0〜100 の整数を指定する。
+Both commands take an integer from 0 to 100 in `percent`.
 
-- `audio.set_volume` はメディア音量を最も近い段階に丸め、変更後の音量を返す。0 は消音になる。
-- `display.set_brightness` は端末全体の明るさを手動設定に切り替える。0 は最低輝度を表す。夜間減光が有効な間は通話時を除いて減光表示が優先される。
+- `audio.set_volume` rounds the media volume to the nearest available step and returns the resulting volume. 0 mutes the audio.
+- `display.set_brightness` switches brightness for the entire device to manual. 0 represents the minimum brightness. While night dimming is active, the dimmed display takes precedence except during calls.
 
-## 操作に必要な権限と Muse への応答
+## Permissions required for actions and responses to Muse
 
-Echo Muse はコマンドを実行するたびに Android の許可状態を確認する。音量変更の `MODIFY_AUDIO_SETTINGS` は通常権限で、利用者の追加操作は不要。明るさは [Settings.System.canWrite](https://developer.android.com/reference/android/provider/Settings.System#canWrite(android.content.Context))、音楽アプリの操作は [NotificationManager.isNotificationListenerAccessGranted](https://developer.android.com/reference/android/app/NotificationManager#isNotificationListenerAccessGranted(android.content.ComponentName)) で確認する。
+Echo Muse checks the Android permission state each time it runs a command. `MODIFY_AUDIO_SETTINGS`, used to change the volume, is a normal permission and requires no additional user action. Brightness access is checked with [Settings.System.canWrite](https://developer.android.com/reference/android/provider/Settings.System#canWrite(android.content.Context)), and music app control with [NotificationManager.isNotificationListenerAccessGranted](https://developer.android.com/reference/android/app/NotificationManager#isNotificationListenerAccessGranted(android.content.ComponentName)).
 
-1. Muse が `link.invoke` で操作を要求する。許可済みなら実行結果を返す。
-2. 未許可で Echo Muse が前面にあるときは、対象アプリを指定して「システム設定の変更」または「通知へのアクセス」を開く。開けなかった場合やバックグラウンドでは保留せず、理由を返す。
-3. 設定画面を開いた時点で、元の要求と同じ ID の `link.result` を1回返す。`CommandFailure` により `ok: false` とし、`error.code` に `permission_required`、`error.message` に必要な権限と許可して戻るよう案内する依頼を含める。`device.guide` にも操作を繰り返さないよう記載する。Muse が案内を発話するかどうかや発話のタイミングは端末から保証できない。
-4. [CommandPermissions.kt](../app/src/main/java/jp/nuits/echomuse/service/CommandPermissions.kt) が操作名、明るさの指定値、ペアリングの識別子、開始時刻をメモリに1件だけ保持する。保留中の同じコマンドや別の権限要求には `error.code = permission_pending` を返し、先の依頼を上書きしない。
-5. [MainActivity.onResume](../app/src/main/java/jp/nuits/echomuse/ui/MainActivity.kt) で保留した操作を一度だけ取り出す。2分以内で、同じペアリングが有効かつ許可済みの場合に実行する。未許可や期限切れなら取り消す。アプリのプロセスが終了した場合も保留した操作は残らない。結果は端末に5秒間表示し、Muse に2回目の結果は送らない。
+1. Muse requests an action with `link.invoke`. If permission has already been granted, Echo Muse returns the execution result.
+2. If permission has not been granted and Echo Muse is in the foreground, it opens "Modify system settings" or "Notification access" for the target app. If the screen cannot be opened, or Echo Muse is in the background, the action is not held as pending and the reason is returned.
+3. As soon as the settings screen opens, Echo Muse returns one `link.result` with the same ID as the original request. It uses `CommandFailure` to set `ok: false`, with `permission_required` in `error.code` and, in `error.message`, the required permission and a request to guide the user to grant it and return. `device.guide` also instructs Muse not to repeat the action. The device cannot guarantee whether or when Muse will speak this guidance.
+4. [CommandPermissions.kt](../app/src/main/java/jp/nuits/echomuse/service/CommandPermissions.kt) holds a single pending action in memory: the action name, requested brightness value, pairing identifier, and start time. While an action is pending, the same command or another permission request returns `error.code = permission_pending` and does not overwrite the earlier request.
+5. [MainActivity.onResume](../app/src/main/java/jp/nuits/echomuse/ui/MainActivity.kt) takes the pending action exactly once. It runs the action if no more than 2 minutes have passed, the same pairing is still active, and permission has been granted. If permission was not granted or the time limit has expired, the action is canceled. Pending actions also do not survive termination of the app process. The result is shown on the device for 5 seconds, and no second result is sent to Muse.
 
-### SDK の調査結果
+### SDK findings
 
-2026年12月20日に Meta `muse-gadget-sdk` のコミット `31cc6f6c244970e3c8ab7bbda42af8a4b1375822` を確認した。
+Commit `31cc6f6c244970e3c8ab7bbda42af8a4b1375822` of Meta's `muse-gadget-sdk` was reviewed on December 20, 2026.
 
-- [デバイス記述の仕様](https://github.com/meta/muse-gadget-sdk/blob/31cc6f6c244970e3c8ab7bbda42af8a4b1375822/protocols/DEVICE.md#L138-L150) では、コマンド単位の説明を登録し、複数の操作に共通する使い方を `device.guide` に記載できる。Android の許可状態は端末で判定する。
-- [Linux 版のコマンド処理](https://github.com/meta/muse-gadget-sdk/blob/31cc6f6c244970e3c8ab7bbda42af8a4b1375822/linux/src/musegadget/link_client.py#L921-L982) は要求 ID に対応する結果を返す。[承認を扱う公式例](https://github.com/meta/muse-gadget-sdk/blob/31cc6f6c244970e3c8ab7bbda42af8a4b1375822/linux/examples/command_guard/README.md#L157-L168) では、実行中のコマンドをユーザーの承認待ちにして再開する手順が定義されていない。そこで通信上の要求は設定画面を開いた時点で完了させ、復帰後の操作を端末側で管理する。2分という期限は Echo Muse が独自に設定している。
-- [send_chat](https://github.com/meta/muse-gadget-sdk/blob/31cc6f6c244970e3c8ab7bbda42af8a4b1375822/linux/src/musegadget/link_client.py#L427-L451) は端末からユーザーメッセージとして新しい会話ターンを開始する。`output_modality="voice"` を指定すれば [stream_tts](https://github.com/meta/muse-gadget-sdk/blob/31cc6f6c244970e3c8ab7bbda42af8a4b1375822/linux/src/musegadget/link_client.py#L722-L735) で返信音声を取得できる。進行中のリアルタイム通話に許可結果を挿入して発話を指示する公開手段は確認できなかった。権限の案内にはチャット送信を使わない。
+- Under the [device description specification](https://github.com/meta/muse-gadget-sdk/blob/31cc6f6c244970e3c8ab7bbda42af8a4b1375822/protocols/DEVICE.md#L138-L150), a device can register a description for each command and provide usage guidance common to multiple actions in `device.guide`. The Android permission state is determined on the device.
+- [Command handling in the Linux version](https://github.com/meta/muse-gadget-sdk/blob/31cc6f6c244970e3c8ab7bbda42af8a4b1375822/linux/src/musegadget/link_client.py#L921-L982) returns a result corresponding to the request ID. The [official example that handles approval](https://github.com/meta/muse-gadget-sdk/blob/31cc6f6c244970e3c8ab7bbda42af8a4b1375822/linux/examples/command_guard/README.md#L157-L168) does not define a procedure for pausing a running command for user approval and then resuming it. Echo Muse therefore completes the protocol request when the settings screen opens and manages the action after the user returns on the device side. The 2-minute time limit is Echo Muse's own setting.
+- [send_chat](https://github.com/meta/muse-gadget-sdk/blob/31cc6f6c244970e3c8ab7bbda42af8a4b1375822/linux/src/musegadget/link_client.py#L427-L451) starts a new conversation turn from the device as a user message. With `output_modality="voice"`, the spoken reply can be retrieved through [stream_tts](https://github.com/meta/muse-gadget-sdk/blob/31cc6f6c244970e3c8ab7bbda42af8a4b1375822/linux/src/musegadget/link_client.py#L722-L735). No public mechanism was found for inserting a permission result into an ongoing real-time call and instructing Muse to speak. Chat messages are not used for permission guidance.
 
-### 実機での確認範囲
+### Scope of on-device verification
 
-Echo Show 5 第2世代（LineageOS 18.1、Android 11）で、検証用の Android Instrumentation からコマンド処理を呼び出した。明るさ変更と曲送りのそれぞれで、対象の設定画面への遷移、重複要求の抑止、許可後の実行、未許可で戻った場合の取り消し、結果表示を確認した。別の画面からもう一度戻っても曲送りは再実行されなかった。
+Command handling was invoked from a test Android Instrumentation on an Echo Show 5 (2nd generation) running LineageOS 18.1 (Android 11). For both brightness changes and skipping to the next track, the following were verified: navigation to the relevant settings screen, suppression of duplicate requests, execution after permission was granted, cancellation when returning without permission, and display of the result. Returning again from another screen did not repeat the track skip.
 
-検証時の許可状態は ADB のシェルコマンドで切り替え、曲送りには無音のテスト用 MediaSession を使用した。実際の音声での依頼、Muse の発話、個別の音楽アプリとの組み合わせは未検証。
+During verification, permission states were switched with ADB shell commands, and a silent test MediaSession was used for track skipping. Actual voice requests, speech from Muse, and combinations with specific music apps have not been verified.
 
-## VM 休止からの復旧案内
+## Recovery guidance when the VM is suspended
 
-- 接続対象の VM が `vm_state=SUSPENDED` を返したときに限り、[muse.ai](https://muse.ai/) へのログインを案内する。タイムアウトや HTTP 502 だけでは休止と判定しない。Web へのアクセスによる復帰は保証されていない。
-- 接続時に HTTP 502・503・504 が返った場合は、デバイストークンで `POST /vm/wake` を試みる。[公式 SDK の変更記録](https://github.com/meta/muse-gadget-sdk/commit/781785734a5991f3ce74875c4de51aef50c6d888) には、この要求がサーバー側で拒否される旨が記載されている。[Issue #701](https://github.com/meta/muse-gadget-sdk/issues/701) では、公式 Web を開いた後に再接続できた例が報告されている。
-- 同じ VM への制御接続の登録が成功したら、案内を消して待受に戻る。復帰時にチャット送信や音声再生は行わない。ペアリングの解除・切り替えや接続先 VM の変更時に、以前の休止表示を引き継がない。
+- Echo Muse prompts the user to sign in to [muse.ai](https://muse.ai/) only when the target VM returns `vm_state=SUSPENDED`. A timeout or HTTP 502 alone is not treated as suspension. Accessing the website is not guaranteed to resume the VM.
+- If HTTP 502, 503, or 504 is returned while connecting, Echo Muse attempts `POST /vm/wake` with the device token. The [official SDK change history](https://github.com/meta/muse-gadget-sdk/commit/781785734a5991f3ce74875c4de51aef50c6d888) states that the server rejects this request. [Issue #701](https://github.com/meta/muse-gadget-sdk/issues/701) reports a case in which reconnection succeeded after opening the official website.
+- When control connection registration with the same VM succeeds, the guidance is cleared and the device returns to standby. No chat message is sent and no audio is played on recovery. An earlier suspension notice is not carried over when the device is unpaired, the pairing is switched, or the target VM changes.
 
-## 通信時の制約
+## Communication constraints
 
-以下の制約は `muse-gadget-android` の `MuseTrustManager`、`MuseApi`、`GadgetStateStore`（`refresh` / `wake`）側で実装されている。
+The following constraints are implemented in `MuseTrustManager`, `MuseApi`, and `GadgetStateStore` (`refresh` / `wake`) in `muse-gadget-android`.
 
-- Android が検証した経路の証明書と公開鍵を SHA-256 で照合し、侵害済みのルートを拒否する。公式 PEM の廃止済みルートだけでは追加拒否しない。
-- API および WebSocket（`/v1/noise`）のトークン付きリクエストは同一オリジン内のリダイレクトのみ最大5回追跡し、更新用 POST は 307 と 308 のみに限定し、転送時に Proxy-Authorization を除く。更新は直列化し、保存済みトークンを再確認する。更新記録の保存に失敗した場合はリクエストを送信しない。リクエストヘッダーの送信開始前に失敗した場合はすぐ再試行できる。送信開始後の応答未達、応答の解析失敗、更新後の保存失敗、503 を除く 5xx では同じトークンをプロセス内で300秒間再送しない。未送信や503では今回作成した更新記録だけを消す。更新 API が401を返した場合は、更新開始時と同じペアリングだけを解除し、再ペアリングを促す。
-- VM 起動は同じペアリングの全経路で30秒以上空ける。再ペアリング時は最低間隔と VM ごとの待機時間をリセットする。401、403、404 は VM ごとに600秒抑止する。429 と 503 は Retry-After を30〜3600秒に制限し、指定がなければ60秒から倍増する。待機時間に最大25%のジッターを加える。上流 Python と異なり Retry-After のない 503 も指数バックオフの対象とする。
+- The certificates and public keys in the path validated by Android are checked by SHA-256, and compromised roots are rejected. A root is not additionally rejected solely because it has been retired from the official PEM.
+- Token-bearing API and WebSocket (`/v1/noise`) requests follow only same-origin redirects, up to 5 times. Refresh POST requests follow only 307 and 308. Proxy-Authorization is removed when a request is redirected. Refreshes are serialized, and the saved token is checked again. If the refresh record cannot be saved, the request is not sent. If a failure occurs before transmission of the request headers begins, the request can be retried immediately. If, after transmission begins, no response arrives, the response cannot be parsed, saving after the refresh fails, or a 5xx other than 503 is returned, the same token is not resent within the process for 300 seconds. If the request was not sent or 503 is returned, only the refresh record created for that attempt is deleted. If the refresh API returns 401, only the pairing that was active when the refresh began is removed, and the user is prompted to pair again.
+- VM wake requests are spaced at least 30 seconds apart across all paths for the same pairing. Re-pairing resets the minimum interval and the per-VM wait times. After 401, 403, or 404, wake requests are suppressed for 600 seconds per VM. For 429 and 503, Retry-After is clamped to 30–3600 seconds; if it is absent, the wait starts at 60 seconds and doubles each time. Jitter of up to 25% is added to the wait time. Unlike the upstream Python implementation, a 503 without Retry-After is also subject to exponential backoff.

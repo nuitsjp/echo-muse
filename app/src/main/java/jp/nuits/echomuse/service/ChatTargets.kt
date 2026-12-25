@@ -17,10 +17,11 @@ data class ChatTargets(
 ) {
     val threadId: String? get() = if (selected == MAIN) null else threads.getValue(selected)
 
-    fun select(name: String): ChatTargets {
+    fun select(name: String, extraMainNames: Set<String> = emptySet()): ChatTargets {
         val key = name.trim()
-        if (key != MAIN && key !in threads) {
-            throw CommandFailure("unknown_chat", "この端末に登録されていない会話先です")
+        if (key.equals(MAIN, ignoreCase = true) || key in extraMainNames) return copy(selected = MAIN)
+        if (key !in threads) {
+            throw CommandFailure("unknown_chat", "Chat destination is not registered on this device")
         }
         return copy(selected = key)
     }
@@ -29,15 +30,19 @@ data class ChatTargets(
         name: String,
         switch: Boolean,
         vm: String,
+        firstMessage: String = FIRST_MESSAGE,
+        reservedNames: Set<String> = emptySet(),
         send: suspend (String, String) -> Unit,
     ): ChatTargets {
         val key = name.trim()
-        if (!validName(key)) throw CommandFailure("invalid_name", "メイン以外の名前を1〜32文字で入力してください")
-        if (key in threads) throw CommandFailure("duplicate_chat", "同じ名前の会話先がすでにあります")
-        if (threads.isNotEmpty() && vm != vmId) throw CommandFailure("vm_changed", "接続先の Muse が変わりました")
+        if (!validName(key) || key in reservedNames) {
+            throw CommandFailure("invalid_name", "Enter a name other than Main (1-32 characters)")
+        }
+        if (key in threads) throw CommandFailure("duplicate_chat", "A chat destination with that name already exists")
+        if (threads.isNotEmpty() && vm != vmId) throw CommandFailure("vm_changed", "The connected Muse has changed")
         val id = UUID.randomUUID().toString()
         // Never forward dictated labels or previous conversations as a prompt.
-        send(FIRST_MESSAGE, id)
+        send(firstMessage, id)
         return ChatTargets(if (switch) key else selected, threads + (key to id), vm)
     }
 
@@ -57,16 +62,16 @@ data class ChatTargets(
     }
 
     companion object {
-        const val MAIN = "メイン"
-        const val FIRST_MESSAGE = "このチャットを Echo Muse での会話に使います。"
+        const val MAIN = "Main"
+        const val FIRST_MESSAGE = "This chat will be used for Echo Muse conversations."
         private const val FILE = "call-chats.json"
 
         private fun validName(name: String) = name.isNotBlank() && name.length <= 32 &&
-            name != MAIN && name != "メインチャット" && !name.equals("main", ignoreCase = true) &&
+            !name.equals(MAIN, ignoreCase = true) && !name.equals("Main Chat", ignoreCase = true) &&
             name.none { it.isISOControl() }
 
         /** A damaged selection must never silently route a call to main. */
-        internal fun load(dir: File?, owner: String): ChatTargets? {
+        internal fun load(dir: File?, owner: String, extraMainNames: Set<String> = emptySet()): ChatTargets? {
             if (owner.isEmpty()) return ChatTargets()
             if (dir == null) return null
             val file = File(dir, FILE)
@@ -78,12 +83,12 @@ data class ChatTargets(
                 if (savedOwner != owner) return ChatTargets()
                 val saved = data.getJSONObject("threads")
                 val threads = saved.keys().asSequence().associateWith { name ->
-                    require(validName(name))
+                    require(validName(name) && name !in extraMainNames)
                     (saved.get(name) as String).also { require(UUID.fromString(it).toString() == it) }
                 }
                 val vm = data.get("vm") as String
                 require(threads.isEmpty() || vm.isNotBlank())
-                ChatTargets(threads = threads, vmId = vm).select(data.get("selected") as String)
+                ChatTargets(threads = threads, vmId = vm).select(data.get("selected") as String, extraMainNames)
             } catch (_: Exception) {
                 null
             }

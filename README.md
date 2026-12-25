@@ -1,67 +1,69 @@
 # echo-muse
 
-[Echo Muse](https://echo-muse.dev/) · [はじめ方](https://echo-muse.dev/notes/getting-started) · [開発ノート・AI 用プロンプト](https://echo-muse.dev/notes) · [RSS](https://echo-muse.dev/rss.xml) · [更新情報（JSON・プロンプトなし）](https://echo-muse.dev/updates.json)
+[Echo Muse](https://echo-muse.dev/en/) · [Dev Notes & AI Prompts](https://echo-muse.dev/en/notes) · [RSS](https://echo-muse.dev/en/rss.xml) · [Updates (JSON, without prompts)](https://echo-muse.dev/en/updates.json)
 
-Amazon Echo Show 5（第2世代 / `C76N8S` / コードネーム `cronos`、LineageOS 18.1）上で Meta の [muse-gadget-sdk](https://github.com/meta/muse-gadget-sdk) プロトコルおよび「Hey Muse」ウェイクワードエンジンをネイティブ動作させ、Alexa のようにハンズフリー音声対話とリアルタイム字幕・公式アバター表示を行う Android スマートディスプレイ実装です。
+Echo Muse is an Android smart display app that runs Meta's [muse-gadget-sdk](https://github.com/meta/muse-gadget-sdk) protocol and the "Hey Muse" wake-word engine natively on the Amazon Echo Show 5 (2nd generation / `C76N8S` / codename `cronos`, LineageOS 18.1). It provides Alexa-style hands-free voice conversations with live captions and the official avatar.
 
-このプロジェクトは「自分で作って育てる喜び」を楽しむためのものであり、ビルド済み APK の配布は行っていません。手元のパソコンでソースコードからビルドしてインストールしておくことで、以降は[開発ノート](https://echo-muse.dev/notes)のプロンプトや自由なカスタマイズを使い、同じ署名鍵のままペアリング情報を消さずに機能を上書き追加できます。
+This project is about the joy of building something yourself and making it your own, so no prebuilt APKs are distributed. Once you have built the app from source on your own computer and installed it, you can use the prompts in the [Dev Notes](https://echo-muse.dev/en/notes) or your own customizations to add features by installing over the existing app with the same signing key, without losing your pairing data.
 
-## 構成
+## Repository layout
 
-このリポジトリーでは Android アプリを開発します。サイト（echo-muse.dev）と開発ノートの記事は別のリポジトリーで管理しています。
+This repository is for developing the Android app. The website (echo-muse.dev) and the Dev Notes articles are managed in a separate repository.
 
-Muse Gadget プロトコル（BLE Community Pairing v5、`Noise_XX_25519_AESGCM_SHA256` 多重化トランスポート、Device API、リアルタイム音声／動画通話、公式アバター同期、`sound.play` MP3 再生、MediaCodec H.264 デコーダー）および「Hey Muse」ウェイクワードエンジン（`libmuse_opus.so` / `libmuse_wakeword.so`、`arm64-v8a`・`armeabi-v7a` 両 ABI 同梱）は、JitPack 経由で [`muse-gadget-android`](https://github.com/nuitsjp/muse-gadget-android) の `media-rtc` / `wakeword` モジュールを利用します。
+The Muse Gadget protocol (BLE Community Pairing v5, the `Noise_XX_25519_AESGCM_SHA256` multiplexed transport, Device API, real-time voice/video calls, official avatar sync, `sound.play` MP3 playback, and the MediaCodec H.264 decoder) and the "Hey Muse" wake-word engine (`libmuse_opus.so` / `libmuse_wakeword.so`, bundled for both the `arm64-v8a` and `armeabi-v7a` ABIs) come from the `media-rtc` and `wakeword` modules of [`muse-gadget-android`](https://github.com/nuitsjp/muse-gadget-android), consumed via JitPack.
 
-| パス | 役割 |
+| Path | Role |
 | --- | --- |
-| `app/src/main/java/jp/nuits/echomuse/audio/` | Echo Muse 固有の 24kHz モノラル `AudioRecord` マイク入力（`AndroidMic24kCapture`）、24kHz PCM 合成チャイム（`EarconPlayer`：検知・接続完了・終了） |
-| `app/src/main/java/jp/nuits/echomuse/service/` | 常駐 ForegroundService（`EchoMuseService`）、音量・明るさ・メディア再生・表示カード・端末状態（`echomuse.health`）・会話先（`chat.*`）・`sound.play` のコマンド連携、`CommandPermissions`、`MediaControls`、ADB 制御用 `AdminCommandReceiver`（`android.permission.DUMP` 保護） |
-| `app/src/main/java/jp/nuits/echomuse/ui/` | Echo Show 5 の 960×480 横長タッチ画面向け UI（四辺外周シグナルフレーム＋左右2カラム構成、焼き付き防止モーション、夜間減光モード） |
-| `scripts/set-sdk-token.ps1` | PC から ADB 経由で SDK トークン（`mgst_...`）の登録と BLE ペアリング受付開始を行う補助スクリプト |
-| `scripts/gpio-privacy-button.kl` | 本体上部マイクミュートボタン（`gpio-privacy-button` / `key 116`）が `Generic.kl` で `POWER`（画面消灯・ロック）に割り当てられるのを防ぎ、`WAKEUP` に分離するためのキーレイアウト定義（`/system/usr/keylayout/gpio-privacy-button.kl`） |
+| `app/src/main/java/jp/nuits/echomuse/audio/` | Echo Muse-specific 24 kHz mono `AudioRecord` microphone input (`AndroidMic24kCapture`) and synthesized 24 kHz PCM chimes (`EarconPlayer`: wake detected, connected, ended) |
+| `app/src/main/java/jp/nuits/echomuse/service/` | Resident ForegroundService (`EchoMuseService`); command integration for volume, brightness, media playback, display cards, device status (`echomuse.health`), chat destinations (`chat.*`), and `sound.play`; `CommandPermissions`; `MediaControls`; and `AdminCommandReceiver` for control over ADB (protected by `android.permission.DUMP`) |
+| `app/src/main/java/jp/nuits/echomuse/ui/` | UI for the Echo Show 5's 960×480 landscape touchscreen (signal frame around all four edges plus a two-column layout, burn-in prevention motion, and night dimming mode) |
+| `scripts/set-sdk-token.ps1` | Helper script that registers an SDK token (`mgst_...`) and opens BLE pairing from a PC over ADB |
+| `scripts/gpio-privacy-button.kl` | Key layout definition (`/system/usr/keylayout/gpio-privacy-button.kl`) that maps the microphone mute button on top of the device (`gpio-privacy-button` / `key 116`) to `WAKEUP`, preventing `Generic.kl` from assigning it to `POWER` (screen off and lock) |
 
-## 初めて導入する
+The app UI follows the Android device language. English is the default, and Japanese is provided in `res/values-ja/strings.xml`. This document uses the English on-screen labels.
 
-### 0. Echo Show 5 本体の準備とパソコン側の前提環境
+## First-time setup
 
-必要な機材と導入全体の流れは「[Echo Muse のはじめ方](https://echo-muse.dev/notes/getting-started)」にまとめています。Echo Show 5（第2世代 / 型番 `C76N8S`）を購入時の状態から準備する場合は、順に次の記事を参照してください。
+### 0. Prepare the Echo Show 5 and your computer
 
-1. [Echo Show 5 第二世代のアンロック方法](https://echo-muse.dev/notes/echo-show-startup)（ブートローダーのアンロック・TWRP 導入・初期バックアップ）
-2. [Echo Show 5 第二世代への LineageOS 18.1 導入方法](https://echo-muse.dev/notes/echo-show-lineageos)（LineageOS 18.1 書き込み・Wi-Fi 国コード `JP` とミュートボタン設定・USB デバッグ有効化）
-3. [Echo Show 5 第二世代への Echo Muse 導入方法](https://echo-muse.dev/notes/echo-muse-install)（Windows パソコンでのビルド環境準備からインストール・ペアリングまでの詳細手順と AI 読取用 Markdown 版）
+[Getting Started with Echo Muse](https://echo-muse.dev/en/notes/getting-started) covers the equipment you need and the overall setup process. If you are starting with an Echo Show 5 (2nd generation / model `C76N8S`) in its out-of-the-box state, follow these articles in order:
 
-パソコン側には以下のツールを用意します（`app/build.gradle.kts` で JitPack 上のビルド済みネイティブライブラリ付き SDK を参照しているため、Android NDK や Python は不要です）。
+1. [Unlocking the Echo Show 5 (2nd generation)](https://echo-muse.dev/en/notes/echo-show-startup) (unlocking the bootloader, installing TWRP, and making initial backups)
+2. [Installing LineageOS 18.1 on the Echo Show 5 (2nd generation)](https://echo-muse.dev/en/notes/echo-show-lineageos) (flashing LineageOS 18.1, setting the Wi-Fi country code to `JP`, configuring the mute button, and enabling USB debugging)
+3. [Installing Echo Muse on the Echo Show 5 (2nd generation)](https://echo-muse.dev/en/notes/echo-muse-install) (detailed steps from preparing a build environment on a Windows PC through installation and pairing, plus a Markdown version for AI tools)
 
-- **Git** および **JDK 17 以上**（例：Eclipse Temurin 17）
-- **Android SDK**（`platforms;android-35` および `build-tools;35.0.0`。Android Studio 同梱の SDK、または Command Line Tools で導入し、環境変数 `ANDROID_HOME` かリポジトリー直下の `local.properties` の `sdk.dir` でパスを指定します）
-- **Android SDK Platform-Tools（`adb`）**（上の手順で `C:\echo-unlock\platform-tools\adb.exe` に展開済みのものをそのまま利用できます）
+Install the following tools on your computer. The Android NDK and Python are not required, because `app/build.gradle.kts` references an SDK on JitPack that includes prebuilt native libraries.
 
-### 1. ソースコードの取得（Fork 推奨・アカウントなしでも開始可能）
+- **Git** and **JDK 17 or later** (for example, Eclipse Temurin 17)
+- **Android SDK** (`platforms;android-35` and `build-tools;35.0.0`). Use the SDK bundled with Android Studio or install it with the Command Line Tools, then specify its path in the `ANDROID_HOME` environment variable or in `sdk.dir` in `local.properties` at the repository root.
+- **Android SDK Platform-Tools (`adb`)**. You can use the copy already extracted to `C:\echo-unlock\platform-tools\adb.exe` in the steps above.
 
-- **GitHub アカウントをお持ちの方（推奨）**：このリポジトリーを **Fork** してからご自身の URL を `git clone` すると、育てたカスタマイズ履歴をご自身の GitHub に保管できます。
-- **GitHub アカウントをお持ちでない方**：アカウント作成なしで、公式リポジトリーをそのまま `git clone` して始められます（後からアカウントを作成し、非公開リポジトリーや Fork を作って `git remote set-url origin <自分のURL>` → `git push -u origin main` で履歴ごと移行することも可能です）。
+### 1. Get the source code (fork recommended; no account required)
+
+- **If you have a GitHub account (recommended)**: **Fork** this repository, then `git clone` your own URL. This lets you keep your customization history in your own GitHub account.
+- **If you do not have a GitHub account**: You can simply `git clone` the official repository and get started without creating an account. If you create one later, you can make a private repository or a fork and move your full history to it with `git remote set-url origin <your-repository-url>` followed by `git push -u origin main`.
 
 ```powershell
 git clone https://github.com/nuitsjp/echo-muse.git C:\echo-muse
 cd C:\echo-muse
 ```
 
-環境変数 `ANDROID_HOME` を設定していない場合は、Android SDK の場所を `local.properties` に記載します（例：`C:\android-sdk` に配置した場合）。
+If the `ANDROID_HOME` environment variable is not set, specify the Android SDK location in `local.properties` (this example assumes `C:\android-sdk`).
 
 ```powershell
 Set-Content -LiteralPath C:\echo-muse\local.properties -Value 'sdk.dir=C:\\android-sdk' -Encoding ascii
 ```
 
-### 2. テスト・ビルドと実機へのインストール
+### 2. Test, build, and install on the device
 
-単体テスト・Lint・APK ビルドを実行します。
+Run the unit tests and lint, and build the APK.
 
 ```powershell
 cd C:\echo-muse
 .\gradlew.bat :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
 ```
 
-USB デバッグで接続した Echo Show 5 へ、マイク・位置情報の権限付与付き（`-g`）で Debug APK をインストールし、再起動時や呼びかけ時の自動前面表示に必要な `SYSTEM_ALERT_WINDOW` を許可してアプリを起動します（以下は `C:\echo-unlock\platform-tools\adb.exe` を使う例です）。
+With the Echo Show 5 connected via USB debugging, install the debug APK with microphone and location permissions granted (`-g`). Then allow `SYSTEM_ALERT_WINDOW`, which the app needs to come to the foreground automatically after a reboot or when it hears the wake word, and launch the app. This example uses `C:\echo-unlock\platform-tools\adb.exe`.
 
 ```powershell
 C:\echo-unlock\platform-tools\adb.exe install -r -g C:\echo-muse\app\build\outputs\apk\debug\app-debug.apk
@@ -69,106 +71,106 @@ C:\echo-unlock\platform-tools\adb.exe shell appops set jp.nuits.echomuse SYSTEM_
 C:\echo-unlock\platform-tools\adb.exe shell am start -n jp.nuits.echomuse/.ui.MainActivity
 ```
 
-配布版の実機利用には、手元のパソコンのデバッグ署名鍵（`%USERPROFILE%\.android\debug.keystore`）で署名された Debug APK を使います。別のパソコンでビルドした APK など署名が違うものは上書きできず、アンインストールするとペアリング情報も消えるため、上書き更新を続ける場合はこの署名鍵も保管してください。
+To use the published version on a device, use a debug APK signed with your computer's debug signing key (`%USERPROFILE%\.android\debug.keystore`). An APK with a different signature, such as one built on another computer, cannot be installed over the existing app, and uninstalling the app also deletes its pairing data. Back up this signing key if you want to keep updating in place.
 
-### 3. 初回セットアップ（Muse アプリとのペアリング）
+### 3. Initial setup (pair with the Muse app)
 
-1. [gadgets.muse.ai/settings/sdk-tokens](https://gadgets.muse.ai/settings/sdk-tokens) で SDK トークン（`mgst_...`、48文字）を発行します。
-2. Echo Show 5 を USB（または同一 LAN のワイヤレス ADB）で接続し、以下を実行してトークン登録と BLE ペアリング受付（10分間）を開始します（本体画面から直接入力することも可能です。`adb.exe` は `PATH`、`C:\echo-unlock\platform-tools`、Android SDK の順で自動検出します）。
+1. Create an SDK token (`mgst_...`, 48 characters) at [gadgets.muse.ai/settings/sdk-tokens](https://gadgets.muse.ai/settings/sdk-tokens).
+2. Connect the Echo Show 5 over USB (or wireless ADB on the same LAN), then run the following to register the token and open BLE pairing for 10 minutes. You can also enter the token directly on the device. The script looks for `adb.exe` in `PATH`, then `C:\echo-unlock\platform-tools`, then the Android SDK.
 
 ```powershell
 cd C:\echo-muse
 powershell.exe -ExecutionPolicy Bypass -File .\scripts\set-sdk-token.ps1 mgst_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx -OpenPairing
 ```
 
-3. スマートフォンの **Muse** アプリを開き、**Settings > Devices > Developer mode** で **Allow community devices** を有効にします。
-4. **Settings > Devices > ＋ (Add Device)** から、Echo Show 5 の画面に表示されている **`MuseGadgetXXXXXX`** を選択し、案内される現在の Wi-Fi 接続を選んで完了します。
+3. Open the **Muse** app on your phone and enable **Allow community devices** under **Settings > Devices > Developer mode**.
+4. Go to **Settings > Devices > + (Add Device)**, select the **`MuseGadgetXXXXXX`** name shown on the Echo Show 5 screen, and choose your current Wi-Fi connection when prompted to finish.
 
-ペアリング完了後は待機時計画面に移行し、**「Hey Muse」** と話しかけるか画面の **「タップして話す」** を押すだけでリアルタイム音声対話が始まります。あわせて、重要な通信更新の通知を Muse から受け取れるよう、下の **STEP 3（更新通知の登録）** を一度実行しておくことをおすすめします。
+After pairing, the device switches to the standby clock screen. Just say **"Hey Muse"** or tap **"Tap to talk"** on the screen to start a real-time voice conversation. We also recommend completing **STEP 3 (register for update notifications)** below once, so that Muse can notify you of important communication updates.
 
-## すでに導入済みの方の更新（通信部品 SDK の導入・更新）
+## Updating an existing installation (adding or updating the communication SDK)
 
-プロトコル実装やネイティブライブラリ（`libmuse_wakeword.so` / `libmuse_opus.so`）の更新・相互運用テストは [`nuitsjp/muse-gadget-android`](https://github.com/nuitsjp/muse-gadget-android) リポジトリー側で行い、開発者が Echo Show 5 の実機で動作を確認してから正式に公開します。
+Updates to the protocol implementation and native libraries (`libmuse_wakeword.so` / `libmuse_opus.so`), along with interoperability tests, are handled in the [`nuitsjp/muse-gadget-android`](https://github.com/nuitsjp/muse-gadget-android) repository. The developer verifies each version on a physical Echo Show 5 before its official release.
 
-通信部品（Muse Gadget SDK、以後SDK）導入前の古い構成から移行する場合や、重要な更新通知を登録する場合は次の手順を使います。今のプロジェクトをバックアップし、別フォルダーでビルドした公式の最新版を Echo Show に上書きインストールします。**カスタマイズは自動では引き継がれません。** 独自機能は、公式版の動作を確認してから STEP 2 でバックアップから戻します。
+Use the following steps to migrate from an older setup that predates the communication component (the Muse Gadget SDK, hereafter "the SDK"), or to register for important update notifications. You will back up your current project, build the latest official version in a separate folder, and install it over the existing app on the Echo Show. **Customizations are not carried over automatically.** After confirming that the official version works, restore your own features from the backup in STEP 2.
 
-| 手順 | 対象 | 内容 | 依頼先 |
+| Step | For | What it does | Ask |
 | --- | --- | --- | --- |
-| [STEP 1](https://echo-muse.dev/notes/muse-gadget-android#step-1) | 通信部品を初めて使う方 | バックアップして公式版に入れ替える | コーディング AI |
-| [STEP 2](https://echo-muse.dev/notes/muse-gadget-android#step-2) | カスタマイズがある方 | 独自機能を戻す | STEP 1 と同じコーディング AI |
-| [STEP 3](https://echo-muse.dev/notes/muse-gadget-android#step-3) | 通知を希望する方 | 更新通知を登録する | [Muse](https://muse.ai/) |
+| [STEP 1](https://echo-muse.dev/en/notes/muse-gadget-android#step-1) | Anyone using the SDK for the first time | Back up and switch to the official version | A coding AI |
+| [STEP 2](https://echo-muse.dev/en/notes/muse-gadget-android#step-2) | Anyone with customizations | Restore your own features | The same coding AI as in STEP 1 |
+| [STEP 3](https://echo-muse.dev/en/notes/muse-gadget-android#step-3) | Anyone who wants notifications | Register for update notifications | [Muse](https://muse.ai/) |
 
-各ステップのリンク先で依頼文をコピーできます。通信部品を導入済みで、通知だけ登録したい方は STEP 3 へ進んでください。
+You can copy the prompt for each step from its linked page. If you already have the SDK and only want to register for notifications, go straight to STEP 3.
 
-**STEP 1 で署名が異なる場合はアンインストールせず、以前と同じ署名でビルドしてください。** アンインストールするとペアリング情報が消え、コードのバックアップからは復元できません。
+**If the signatures differ in STEP 1, do not uninstall the app. Build it with the same signing key as before.** Uninstalling deletes the pairing data, which cannot be restored from a code backup.
 
-公式版で接続・通話・「Hey Muse」・効果音を確認したら、カスタマイズがある方は STEP 2 に進みます。戻した機能を実機で確認するまで、バックアップを保管してください。カスタマイズがない方は STEP 1 で導入完了です。
+Once you have confirmed that connection, calls, "Hey Muse", and sound effects work in the official version, continue to STEP 2 if you have customizations. Keep the backup until you have verified the restored features on the device. If you have no customizations, installation is complete after STEP 1.
 
-導入済みの SDK を新しい版へ更新するときは、[SDK のリリース一覧](https://github.com/nuitsjp/muse-gadget-android/releases)で現在の版より新しい各版の「更新手順」を古い順に確認し、`app/build.gradle.kts` の `museGadgetSdkVersion` を対象のタグ（最新正式版は [`releases/latest`](https://github.com/nuitsjp/muse-gadget-android/releases/latest)）に更新して再ビルドします。
+To update an SDK you have already installed, check the [SDK releases](https://github.com/nuitsjp/muse-gadget-android/releases) and review the update instructions for every version newer than yours, from oldest to newest. Then set `museGadgetSdkVersion` in `app/build.gradle.kts` to the target tag (the latest official version is at [`releases/latest`](https://github.com/nuitsjp/muse-gadget-android/releases/latest)) and rebuild.
 
-更新後に「保存した登録情報を読み込めません」と表示された場合は、画面の「再ペアリングを開始」を押し、上のペアリング手順4で登録し直してください。新しい登録が完了するまで以前の登録情報は残ります。Wi-Fi 候補が出ないときは、Echo Show の接続と画面のエラーを確認し、少し待ってから現在の接続を再検索してください。
+If "Saved pairing data cannot be read" appears after an update, tap "Start re-pairing (10 min)" on the screen and register again using step 4 of the pairing instructions above. The previous registration is kept until the new one is complete. If no Wi-Fi networks are listed, check the Echo Show's connection and any on-screen errors, wait a moment, and search for your current connection again.
 
-## サイドチャットを指定して通話する
+## Calling in a specific side chat
 
-初めはメインチャットで話せます。話題を分けたくなったら、通話中に「リビングというサイドチャットを作って、次からそこで話したい」と頼みます。ID の取得や入力は不要です。
+Conversations initially take place in the main chat. When you want to keep a topic separate, say something like "Create a side chat called Living Room, and let's talk there from next time" during a call. You do not need to find or enter an ID.
 
-1. Muse に呼び名と切り替えの希望を伝えます。初回の送信を許可すると、新しいチャットに「このチャットを Echo Muse での会話に使います。」と送ります。作成を確認できなかった場合は選択を変えず、自動で再送もしません。
-2. 今の通話はそのまま続きます。一度通話を終え、「Hey Muse」か画面のタップで次の通話を始めると、選んだ会話先につながります。音声・映像で共通です。それまでの会話はコピーされません。
-3. 「今と次の会話先を教えて」「会話先を一覧にして」「次からメインに戻して」と頼めます。設定の **会話先** からも切り替えられます。画面で作るときは **＋ 新規作成** → 呼び名を入力 → **作成して切り替え** を選びます。
+1. Tell Muse the name you want and that you want to switch. When you approve sending the first message, "This chat will be used for Echo Muse conversations." is sent to the new chat. If creation cannot be confirmed, the selection stays unchanged and the message is not resent automatically.
+2. The current call continues as is. End it, then start the next call with "Hey Muse" or by tapping the screen to connect to the selected chat destination. This applies to both voice and video calls. Earlier conversations are not copied.
+3. You can ask "Which chat are we using now, and which is next?", "List the chat destinations", or "Go back to Main from the next call". You can also switch from **Chat destination** in Settings. To create a chat on the screen, tap **+ New**, enter a local name, and tap **Create & Switch**.
 
-呼び名はこの端末で使う名前です。Muse 上のタイトルとは別に、1〜32文字で重複しない名前を付けてください。一覧にはメインと、この端末で現在のペアリング中に作った会話先が並びます。アプリを再起動しても選択は残ります。別のペアリングには引き継ぎません。
+The local name is used only on this device and is separate from the title in Muse. Choose a unique name of 1–32 characters. The list shows "Main" and the chat destinations created on this device during the current pairing. Your selection is kept when the app restarts, but is not carried over to a different pairing.
 
-### 音声で会話先を変更できないとき
+### If you cannot change the chat destination by voice
 
-「Hey Muse」と画面のタップは同じ無音タイマーを使います。起動語で呼び出したときも小さな声を拾えるように、SDK の独立した5秒の誤起動判定は使いません。発話や応答がない場合は接続後約7秒で終了します。
+"Hey Muse" and tapping the screen use the same silence timer. To pick up quiet speech after the wake word as well, the app does not use the SDK's separate 5-second false-wake check. If there is no speech or response, the call ends about 7 seconds after connecting.
 
-USB 接続した PC から直近48件の診断記録を確認できます。記録はアプリのメモリ内にあり、プロセスが終了すると消えます。時刻は UTC です。
+You can view the 48 most recent diagnostic entries from a PC connected over USB. They are held in the app's memory and disappear when the process ends. Times are in UTC.
 
 ```powershell
 adb shell dumpsys activity service jp.nuits.echomuse/.service.EchoMuseService
 ```
 
-操作中に見る場合は `adb logcat -T 1 -s EchoMuseChat:I` を実行し、Ctrl+C で停止します。
+To watch entries as you use the device, run `adb logcat -T 1 -s EchoMuseChat:I` and press Ctrl+C to stop.
 
-- `call wake` は起動語、`call manual` はタップや管理用の発信です。`call idle_timeout` は無音タイマー、`call remote_stop` は Muse 側の停止指示を表します。
-- `control registered` は制御接続の登録完了です。会話先と音量操作では `received` が要求の受信、`started` が引数検査後の実行開始、`ok` が端末側の処理成功です。`started` の前に `invalid_params` が出た場合は SDK が引数を拒否しています。`chat.create confirmation_required` は初回送信への承諾が指定されていないため、作成を見送ったことを示します。
-- この診断には会話内容、呼び名、ID、認証情報、操作の引数を記録しません。設定画面からの会話先変更は音声操作の記録に含めません。
+- `call wake` means a call started by the wake word, and `call manual` means one started by a tap or an admin command. `call idle_timeout` indicates the silence timer, and `call remote_stop` indicates a stop instruction from Muse.
+- `control registered` means that control connection registration is complete. For chat destination and volume operations, `received` means the request was received, `started` means execution began after argument validation, and `ok` means processing succeeded on the device. If `invalid_params` appears before `started`, the SDK rejected the arguments. `chat.create confirmation_required` means creation was not attempted because approval to send the first message was not specified.
+- These diagnostics do not record conversation content, local names, IDs, credentials, or operation arguments. Chat destination changes made from the Settings screen are not included in the voice operation entries.
 
-### 管理用に1回だけ指定する
+### Specifying a chat for a single call (admin use)
 
-既存のチャットの ID を直接指定して発信するには、下の `SIDE_CHAT_ID` を置き換えてください。音声と映像の切り替えはアプリの設定に従います。
+To start a call by directly specifying an existing chat's ID, replace `SIDE_CHAT_ID` below. Whether the call uses voice or video follows the app settings.
 
 ```powershell
 adb shell am broadcast -n jp.nuits.echomuse/.service.AdminCommandReceiver -a jp.nuits.echomuse.ACTION_START_CALL --es thread_id SIDE_CHAT_ID
 ```
 
-- 指定は1回限りです。次の通話に引き継ぎません。空文字を指定した場合は発信しません。管理操作には既存の `android.permission.DUMP` が必要です。
-- 開始要求を送った後は準備応答がなくても発信をやり直しません。終了を確認できない場合は起動語の待機を一時停止し、同じペアリングと VM で終了通知だけを再送します。終了を確認できず待機が戻らない場合は、通話が終わったことを確認して起動語を再度有効にしてください。
-- 動作確認では、対象チャットで質問してから発信し、通話後に同じチャットで追質問します。メインや別のチャットへ内容が混入していないことも確認してください。発信操作の成功は開始の受付を表します。接続と会話先の確認は実機で行います。
+- The ID applies to one call only and is not carried over to the next. If you specify an empty string, no call is made. Admin operations require the existing `android.permission.DUMP` permission.
+- Once the start request has been sent, the call is not retried even if there is no ready response. If the end of the call cannot be confirmed, wake-word listening is paused and only the end notification is resent, using the same pairing and VM. If the end still cannot be confirmed and listening does not resume, make sure the call has ended and then re-enable the wake word.
+- To test this, ask a question in the target chat, start the call, and ask a follow-up question in the same chat afterward. Also check that nothing has leaked into the main chat or other chats. A successful call command only means that the start request was accepted. Confirm the connection and chat destination on the device.
 
-## 音量・明るさ・音楽アプリの操作
+## Controlling volume, brightness, and music apps
 
-Echo Muse を画面に表示した状態で依頼します。最初の利用時に Android の設定が開いたら、必要な権限を確認して Echo Muse への許可を選び、「戻る」で **2分以内** にアプリへ戻ってください。保留した操作を一度だけ実行し、結果を画面に表示します。許可せずに戻ると操作は取り消されます。
+Make these requests while Echo Muse is displayed on the screen. If Android settings open the first time you use a feature, review the required permission, allow it for Echo Muse, and use Back to return to the app **within 2 minutes**. The pending action runs once and its result appears on the screen. If you return without granting permission, the action is canceled.
 
-| 依頼の例 | 必要な設定 |
+| Example request | Required setting |
 | --- | --- |
-| 「音量を30%にして」 | 追加の許可は不要です。 |
-| 「画面の明るさを40%にして」 | 「システム設定の変更」を許可します。端末全体の明るさが手動設定になります。 |
-| 「音楽を止めて」「次の曲にして」「今の曲は何？」 | 「通知へのアクセス」を許可します。再生セッションのある音楽アプリが必要です。Echo Muse は通知本文を読み取ったり送信したりしません。 |
+| "Set the volume to 30%" | No additional permission is required. |
+| "Set the screen brightness to 40%" | Allow "Modify system settings". Brightness for the entire device switches to manual. |
+| "Stop the music", "Next song", "What song is this?" | Allow "Notification access". A music app with a playback session is required. Echo Muse does not read or send notification content. |
 
-設定から戻った後の結果は端末に表示されます。詳しくは [権限の確認と Gadget SDK の調査結果](docs/muse-protocol-scope.md#操作に必要な権限と-muse-への応答) を参照してください。
+After you return from settings, the result is shown on the device. For details, see [Permissions and Gadget SDK findings](docs/muse-protocol-scope.md#permissions-required-for-actions-and-responses-to-muse).
 
-## Muse が休止したとき
+## When Muse is suspended
 
-「Muse は休止中です」と表示されたら、スマートフォンか PC で [muse.ai](https://muse.ai/) を開き、ペアリングに使ったアカウントでログインしてください。VM が復帰すると Echo Muse が自動で再接続します。
+If "Muse is suspended" appears, open [muse.ai](https://muse.ai/) on your phone or PC and sign in with the account you used for pairing. Echo Muse reconnects automatically once the VM resumes.
 
-再接続すると案内が消え、そのまま待受画面に戻ります。ガジェット単独で復帰できない現象は [Muse Gadget SDK の Issue #701](https://github.com/meta/muse-gadget-sdk/issues/701) でも報告されています。
+After reconnecting, the message disappears and the device returns to the standby screen. The inability of a gadget to resume the VM on its own has also been reported in [Muse Gadget SDK issue #701](https://github.com/meta/muse-gadget-sdk/issues/701).
 
-## 電波法・運用上の注意
+## Radio regulations and operational notes
 
-- LineageOS 導入時に `/system/vendor/build.prop` へ `ro.boot.wificountrycode=JP` を設定し、`Wifi Country Code = JP` で動作させています。
-- 5GHz 帯の屋外・親機制限を避けるため、端末の Wi-Fi テザリング（SoftAP）機能は使用しないでください。
+- When LineageOS is installed, `ro.boot.wificountrycode=JP` is set in `/system/vendor/build.prop` so that the device operates with `Wifi Country Code = JP`.
+- Do not use the device's Wi-Fi tethering (SoftAP) feature, to avoid violating restrictions on outdoor and access point use in the 5 GHz band.
 
-## ライセンス
+## License
 
-本リポジトリーのコードは [MIT License](LICENSE) の下で公開されています。[`muse-gadget-android`](https://github.com/nuitsjp/muse-gadget-android) 経由で組み込まれるネイティブライブラリおよび依存ライブラリの著作権表示・ライセンス条件については [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) を参照してください。
+The code in this repository is released under the [MIT License](LICENSE). For copyright notices and license terms covering the native libraries included via [`muse-gadget-android`](https://github.com/nuitsjp/muse-gadget-android) and other dependencies, see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
