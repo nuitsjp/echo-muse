@@ -18,16 +18,37 @@ import jp.nuits.muse.protocol.RealtimeVoiceCall
 import jp.nuits.muse.wakeword.PreRollFrameBuffer
 import jp.nuits.muse.wakeword.WakeWordBacklogException
 import jp.nuits.muse.wakeword.WakeWordDetector
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+
+/** Each detector reset also invalidates any detection still waiting to start a call. */
+internal class WakeCallGuard {
+    private val revision = AtomicLong()
+    val generation get() = revision.get()
+    fun reset() { revision.incrementAndGet() }
+
+    // Both registration and the decision to hang up run under the service's call lock.
+    private var wakeCall: Long? = null
+
+    fun register(call: Long, detection: Long?, enabled: Boolean): Boolean {
+        if (detection != null && (!enabled || detection != generation)) return false
+        wakeCall = if (detection != null) call else null
+        return true
+    }
+
+    fun disable(activeCall: Long): Long? {
+        reset()
+        return wakeCall?.takeIf { it == activeCall }
+    }
+}
 
 internal class AudioCaptureLoop(
     private val scope: CoroutineScope,
     private val _state: MutableStateFlow<EchoMuseUiState>,
     private val preRollBuffer: PreRollFrameBuffer,
-    private val detectorResetRequested: AtomicBoolean,
+    private val wakeCalls: WakeCallGuard,
     private val isCallActive: () -> Boolean,
     private val canListen: () -> Boolean,
-    private val onWake: () -> Unit,
+    private val onWake: (Long) -> Unit,
     private val onOverflow: () -> Unit,
 ) {
     private var audioLoopJob: Job? = null
@@ -63,8 +84,10 @@ internal class AudioCaptureLoop(
                     val frameShorts = ShortArray(RealtimeVoiceCall.FRAME_SAMPLES)
                     var silentSamples = 0
                     val muteSamples = RealtimeVoiceCall.SAMPLE_RATE * 600 / 1000
+                    var detectorGeneration = wakeCalls.generation
 
                     while (isActive && _state.value.hasMicPermission) {
+                        val generation = wakeCalls.generation
                         val pcmBytes = record.nextFrame()
                         val nowElapsed = SystemClock.elapsedRealtime()
                         silentSamples = if (pcmBytes.all { it == 0.toByte() }) {
@@ -82,8 +105,9 @@ internal class AudioCaptureLoop(
                             }
                         }
 
-                        if (detectorResetRequested.compareAndSet(true, false)) {
+                        if (detectorGeneration != generation) {
                             detector.reset()
+                            detectorGeneration = generation
                         }
 
                         val inCooldown = nowElapsed < _state.value.postHangupGuardUntilElapsedMs
@@ -118,7 +142,7 @@ internal class AudioCaptureLoop(
 
                         if (woke && !isCallActive()) {
                             detector.reset()
-                            onWake()
+                            onWake(generation)
                         }
                     }
                 } catch (e: CancellationException) {

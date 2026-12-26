@@ -2,7 +2,7 @@ plugins {
     id("com.android.application")
 }
 
-val museGadgetSdkVersion = "v0.2.0"
+val museGadgetSdkVersion = "v0.3.0"
 
 android {
     namespace = "jp.nuits.echomuse"
