@@ -14,68 +14,52 @@ internal class CallCoordinator(
 ) {
     private val transcript = CallTranscript()
 
+    private inline fun updateCall(change: (EchoMuseUiState) -> EchoMuseUiState) {
+        _state.update { if (active() && it.callPhase != CallPhase.IDLE) change(it) else it }
+    }
+
     private fun ready(transport: String? = null) {
         CallDiagnostics.record("call", if (transport == null) "voice_ready" else "video_ready")
         playReady()
-        _state.update {
-            if (active() && it.callPhase != CallPhase.IDLE)
-                it.copy(callPhase = CallPhase.LISTENING, videoTransport = transport ?: it.videoTransport)
-            else it
+        updateCall { it.copy(callPhase = CallPhase.LISTENING, videoTransport = transport ?: it.videoTransport) }
+    }
+
+    private fun audioLevel(rms: Int, speaking: Boolean) = updateCall { state ->
+        val phase = when {
+            speaking -> CallPhase.SPEAKING
+            state.callPhase == CallPhase.SPEAKING -> CallPhase.LISTENING
+            else -> state.callPhase
         }
+        if (state.micRms == rms && state.callPhase == phase) state
+        else state.copy(micRms = rms, callPhase = phase)
     }
 
     fun onVoice(ev: VoiceCallEvent) {
-        if (!active()) return
+        if (!active() || _state.value.callPhase == CallPhase.IDLE) return
         when (ev) {
             is VoiceCallEvent.Ready -> ready()
-            is VoiceCallEvent.WorkingChanged -> {
-                _state.update { s ->
-                    if (!active() || s.callPhase == CallPhase.IDLE) s
-                    else if (ev.working && s.callPhase != CallPhase.SPEAKING) s.copy(callPhase = CallPhase.THINKING)
-                    else if (!ev.working && s.callPhase == CallPhase.THINKING) s.copy(callPhase = CallPhase.LISTENING)
-                    else s
+            is VoiceCallEvent.WorkingChanged -> updateCall { state ->
+                when {
+                    ev.working && state.callPhase != CallPhase.SPEAKING -> state.copy(callPhase = CallPhase.THINKING)
+                    !ev.working && state.callPhase == CallPhase.THINKING -> state.copy(callPhase = CallPhase.LISTENING)
+                    else -> state
                 }
             }
             is VoiceCallEvent.TranscriptDelta -> {
-                val cleaned = sanitizeDisplayText(ev.text)
-                val textNow = transcript.update(ev.responseId, cleaned, final = false)
-                silenceTimer.reply(textNow.takeLast(32))
-                _state.update { s ->
-                    if (active() && s.callPhase != CallPhase.IDLE)
-                        s.copy(callPhase = CallPhase.SPEAKING, transcriptText = textNow)
-                    else s
-                }
+                val text = transcript.update(ev.responseId, sanitizeDisplayText(ev.text), final = false)
+                silenceTimer.reply(text.takeLast(32))
+                updateCall { it.copy(callPhase = CallPhase.SPEAKING, transcriptText = text) }
             }
             is VoiceCallEvent.TranscriptDone -> {
                 val cleaned = sanitizeDisplayText(ev.text)
                 if (cleaned.isNotEmpty()) {
                     silenceTimer.reply(cleaned)
-                    val textNow = transcript.update(ev.responseId, cleaned, final = true)
-                    _state.update { s ->
-                        if (active() && s.callPhase != CallPhase.IDLE) s.copy(transcriptText = textNow) else s
-                    }
+                    val text = transcript.update(ev.responseId, cleaned, final = true)
+                    updateCall { it.copy(transcriptText = text) }
                 }
             }
-            is VoiceCallEvent.AudioLevel -> {
-                _state.update { s ->
-                    if (!active() || s.callPhase == CallPhase.IDLE) s
-                    else {
-                        val nextPhase = when {
-                            ev.speaking -> CallPhase.SPEAKING
-                            s.callPhase == CallPhase.SPEAKING -> CallPhase.LISTENING
-                            else -> s.callPhase
-                        }
-                        s.copy(micRms = ev.micRms, callPhase = nextPhase)
-                    }
-                }
-            }
-            is VoiceCallEvent.PlaybackFlushed -> {
-                _state.update { s ->
-                    if (active() && s.callPhase != CallPhase.IDLE) {
-                        s.copy(callPhase = CallPhase.LISTENING)
-                    } else s
-                }
-            }
+            is VoiceCallEvent.AudioLevel -> audioLevel(ev.micRms, ev.speaking)
+            is VoiceCallEvent.PlaybackFlushed -> updateCall { it.copy(callPhase = CallPhase.LISTENING) }
             is VoiceCallEvent.ResponseStarted,
             is VoiceCallEvent.ResponseDone,
             is VoiceCallEvent.AudioChunk,
@@ -84,28 +68,14 @@ internal class CallCoordinator(
     }
 
     fun onVideo(ev: VideoCallEvent) {
-        if (!active()) return
+        if (!active() || _state.value.callPhase == CallPhase.IDLE) return
         when (ev) {
             is VideoCallEvent.Connected -> ready(ev.transport)
-            is VideoCallEvent.VideoFrame -> {
-                _state.update { s ->
-                    if (active() &&
-                        s.callPhase != CallPhase.IDLE &&
-                        (s.liveVideoWidth != ev.width || s.liveVideoHeight != ev.height)
-                    ) {
-                        s.copy(liveVideoWidth = ev.width, liveVideoHeight = ev.height)
-                    } else s
-                }
+            is VideoCallEvent.VideoFrame -> updateCall {
+                if (it.liveVideoWidth == ev.width && it.liveVideoHeight == ev.height) it
+                else it.copy(liveVideoWidth = ev.width, liveVideoHeight = ev.height)
             }
-            is VideoCallEvent.AudioLevel -> {
-                _state.update { s ->
-                    if (!active() || s.callPhase == CallPhase.IDLE) s
-                    else {
-                        val nextPhase = if (ev.speaking) CallPhase.SPEAKING else CallPhase.LISTENING
-                        s.copy(micRms = ev.micRms, callPhase = nextPhase)
-                    }
-                }
-            }
+            is VideoCallEvent.AudioLevel -> audioLevel(ev.micRms, ev.speaking)
         }
     }
 }
