@@ -81,7 +81,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.Closeable
 import java.io.File
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
@@ -228,12 +227,12 @@ object EchoMuseRuntime {
         },
     )
     private val preRollBuffer = PreRollFrameBuffer()
-    private val detectorResetRequested = AtomicBoolean(false)
+    private val wakeCalls = WakeCallGuard()
 
     private val capture = AudioCaptureLoop(
-        scope, _state, preRollBuffer, detectorResetRequested, { isCallActive },
+        scope, _state, preRollBuffer, wakeCalls, { isCallActive },
         { closingCallJob?.isCompleted != false && !pendingEndCalls.paused },
-        { startVoiceCall(fromWakeWord = true) },
+        { generation -> startVoiceCall(wakeGeneration = generation) },
     ) {
         hangupCall("input_overflow")
         _state.update {
@@ -444,8 +443,14 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
 
     fun setWakeWordEnabled(enabled: Boolean) {
         if (enabled) pendingEndCalls.resumeListening()
-        _state.update { it.copy(wakeWordEnabled = enabled).clearEndWarning() }
-        detectorResetRequested.set(true)
+        val stop = synchronized(callLock) {
+            _state.update { it.copy(wakeWordEnabled = enabled).clearEndWarning() }
+            if (enabled) {
+                wakeCalls.reset()
+                null
+            } else wakeCalls.disable(activeCallGen)
+        }
+        if (stop != null) hangupCall(expectedCall = stop)
     }
 
     fun setWakeSensitivity(next: WakeSensitivity) {
@@ -663,7 +668,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         }
     }
 
-    fun startVoiceCall(threadId: String? = null, fromWakeWord: Boolean = false): Boolean {
+    fun startVoiceCall(threadId: String? = null, wakeGeneration: Long? = null): Boolean {
         if (threadId != null && threadId.isBlank()) return false
         if (_state.value.suspendedVmId != null) return false
         val nowElapsed = SystemClock.elapsedRealtime()
@@ -704,20 +709,21 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                 return false
             }
             callGen = ++nextCallGen
+            if (!wakeCalls.register(callGen, wakeGeneration, _state.value.wakeWordEnabled)) return false
+            // Arm capture before exposing the call so a concurrent disable cannot be undone.
+            preRollBuffer.startCapture(
+                includePreRoll = false,
+                muteUntilElapsedMs = SystemClock.elapsedRealtime() + WAKE_CHIME_MUTE_MS,
+            )
+            wakeCalls.reset()
             activeCallGen = callGen
             activeCallOwnerKey = pairing.pairingId
         }
 
         closeSoundPlayer()
 
-        CallDiagnostics.record("call", if (fromWakeWord) "wake" else "manual")
-        // Discard pre-wake audio so the spoken "Hey Muse" wake phrase (and local wake chime)
-        // is never transmitted to Muse as a user chat utterance.
-        preRollBuffer.startCapture(
-            includePreRoll = false,
-            muteUntilElapsedMs = SystemClock.elapsedRealtime() + WAKE_CHIME_MUTE_MS,
-        )
-        detectorResetRequested.set(true)
+        if (!isCallGenActive(callGen)) return false
+        CallDiagnostics.record("call", if (wakeGeneration != null) "wake" else "manual")
         wakeDisplayAndBringToFront()
         EarconPlayer.playWakeChime()
 
@@ -1085,13 +1091,14 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         }
     }
 
-    fun hangupCall(reason: String = "user_hangup") {
+    fun hangupCall(reason: String = "user_hangup", expectedCall: Long? = null) {
         var jobToCancel: Job? = null
         var callToStop: RealtimeCall? = null
         var wasActive = false
         val guardUntil = SystemClock.elapsedRealtime() + POST_HANGUP_GUARD_MS
 
         synchronized(callLock) {
+            if (expectedCall != null && activeCallGen != expectedCall) return
             if (activeCallGen != 0L || _state.value.callPhase != CallPhase.IDLE) {
                 wasActive = true
                 activeCallGen = 0L
@@ -1114,7 +1121,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
 
     private fun resetCallState(guardUntil: Long) {
         preRollBuffer.reset()
-        detectorResetRequested.set(true)
+        wakeCalls.reset()
         h264Decoder.resetSession()
         _state.update {
             it.copy(
@@ -1186,7 +1193,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                 EndCallResult.UNCONFIRMED
             }
             if (pendingEndCalls.complete(item, result)) {
-                detectorResetRequested.set(true)
+                wakeCalls.reset()
                 _state.update {
                     if (it.pairedOwnerKey == ownerKey && !pendingEndCalls.paused) it.clearEndWarning() else it
                 }
