@@ -111,6 +111,16 @@
     <string name="settings_group_chat">会話</string>
     <string name="settings_group_wake">Hey Muse</string>
     <string name="settings_group_link">接続</string>
+    <string name="settings_group_display">表示</string>
+    <string name="settings_row_background">待機画面の背景</string>
+    <string name="background_title">背景を選ぶ</string>
+    <string name="background_back">戻る</string>
+    <string name="background_default">標準</string>
+    <string name="background_all">順に表示 (%1$d 枚)</string>
+    <string name="background_folder">%1$s (%2$d 枚)</string>
+    <string name="background_rotating">%1$s を順に表示</string>
+    <string name="background_empty">本体の Pictures フォルダーに画像を入れると、ここに表示されます。</string>
+    <string name="background_permission">画像を表示するには、ストレージへのアクセスを許可してください。</string>
     <string name="settings_sensitivity_custom">カスタム %1$s</string>
     <string name="tune_title">Hey Muse の感度調整</string>
     <string name="tune_back">保存せず設定に戻る</string>

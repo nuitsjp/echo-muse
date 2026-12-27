@@ -58,6 +58,8 @@ data class EchoMuseUiState(
     val pinnedNotice: String = "",
     val nightDimEnabled: Boolean = false,
     val videoCallEnabled: Boolean = false,
+    /** Standby background, see BackgroundPictures. Empty shows the built-in scenery. */
+    val standbyBackground: String = "",
     val avatarAssets: AvatarAssets = AvatarAssets(),
     val liveVideoActive: Boolean = false,
     val liveVideoWidth: Int = 0,

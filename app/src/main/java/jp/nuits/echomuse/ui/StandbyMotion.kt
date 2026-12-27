@@ -9,6 +9,7 @@ internal class StandbyMotion(
     private val panel: View,
     private val lake: View,
     private val shade: View,
+    private val pictureShade: View,
     private val portrait: View,
     private val clock: View,
     private val talk: View,
@@ -68,6 +69,7 @@ internal class StandbyMotion(
             val hop = if (night) 0f else kotlin.math.sin(t * Math.PI * 6).toFloat() * lift
             lake.translationX = 55 - 110 * x
             shade.alpha = x
+            pictureShade.alpha = 1f - x
             portrait.move(-480 * x, 48 * lift + 12 * hop, 1 - .49f * lift, 3 * hop)
             clock.move(442 * x, -104 * lift, 1 - .48f * lift, -3 * hop)
             talk.move(442 * x, 35 * lift, 1 - .4f * lift, 0f)

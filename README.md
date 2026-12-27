@@ -110,6 +110,19 @@ To update an SDK you have already installed, check the [SDK releases](https://gi
 
 If "Saved pairing data cannot be read" appears after an update, tap "Start re-pairing (10 min)" on the screen and register again using step 4 of the pairing instructions above. The previous registration is kept until the new one is complete. If no Wi-Fi networks are listed, check the Echo Show's connection and any on-screen errors, wait a moment, and search for your current connection again.
 
+## Standby background
+
+Put pictures in the device's **Pictures** folder and choose one in **Settings → Display → Standby background**. The built-in scenery stays available as **Default**. Calls show the same background, and it does not change during a call.
+
+- Choose a picture to keep it on screen.
+- Open a folder and choose **Rotate all** to show its pictures in name order, changing every 5 minutes. Pictures you add or remove are picked up at the next change. Subfolders are not included.
+
+Pictures fill the screen, so the edges of a picture with a different shape are cut off. The app asks for storage access the first time you open the list. For example, copy a folder over USB debugging:
+
+```powershell
+C:\echo-unlock\platform-tools\adb.exe push C:\photos\family /sdcard/Pictures/
+```
+
 ## Calling in a specific side chat
 
 Conversations initially take place in the main chat. When you want to keep a topic separate, say something like "Create a side chat called Living Room, and let's talk there from next time" during a call. You do not need to find or enter an ID.

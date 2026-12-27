@@ -21,8 +21,12 @@ import android.graphics.PathMeasure
 import android.graphics.RectF
 import android.graphics.SurfaceTexture
 import android.graphics.Typeface
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.TransitionDrawable
 import android.media.MediaPlayer
+import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -32,12 +36,14 @@ import android.text.Editable
 import android.text.InputType
 import android.text.TextUtils
 import android.text.TextWatcher
+import android.util.LruCache
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.Surface
 import android.view.TextureView
 import android.view.View
+import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
@@ -45,8 +51,10 @@ import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
+import android.widget.BaseAdapter
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.GridView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -269,6 +277,14 @@ class MainActivity : Activity() {
     private lateinit var micState: TextView
     private lateinit var talk: TextView
     private lateinit var walk: StandbyMotion
+    private lateinit var standbyScenery: ImageView
+    private lateinit var standbyPictureShade: View
+    private lateinit var suspendedScenery: ImageView
+    private lateinit var callScenery: ImageView
+    private var backgroundChoice = ""
+    private var backgroundPicture: File? = null
+    private var backgroundDue = Long.MAX_VALUE
+    private var backgroundJob: Job? = null
     private lateinit var clockTextView: TextView
     private lateinit var dateTextView: TextView
     private lateinit var pinnedNoticeView: TextView
@@ -320,7 +336,9 @@ class MainActivity : Activity() {
     private lateinit var modeButtons: List<TextView>
     private lateinit var sensitivityRow: LinearLayout
     private lateinit var sensitivityValue: TextView
+    private lateinit var backgroundValue: TextView
     private lateinit var tuning: WakeTuning
+    private lateinit var backgroundPicker: BackgroundPicker
     private val presets = mapOf(
         WakeTest.LOW to R.string.settings_sensitivity_low,
         WakeTest.DEFAULT to R.string.settings_sensitivity_default,
@@ -334,6 +352,11 @@ class MainActivity : Activity() {
     companion object {
         private val TIME_FMT = DateTimeFormatter.ofPattern("HH:mm")
         private const val REQ_PERMISSIONS = 2001
+        private const val REQ_PICTURES = 2002
+        private const val SCENERY_WIDTH = 1094
+        private const val SCENERY_HEIGHT = 548
+        private const val BACKGROUND_INTERVAL_MS = 5 * 60_000L
+        private const val BACKGROUND_RETRY_MS = 60_000L
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -356,6 +379,7 @@ class MainActivity : Activity() {
         clockJob = uiScope.launch {
             while (isActive) {
                 updateClockText()
+                refreshBackground(EchoMuseRuntime.state.value)
                 walk.tick(standbyContainer.isShown && hasWindowFocus() && settingsOverlay.visibility != View.VISIBLE,
                     EchoMuseRuntime.state.value.nightDimEnabled)
                 delay(1000L)
@@ -451,6 +475,7 @@ class MainActivity : Activity() {
     override fun onBackPressed() {
         if (::settingsOverlay.isInitialized && settingsOverlay.visibility == View.VISIBLE) {
             if (tuning.visibility == View.VISIBLE) EchoMuseRuntime.endWakeTuning()
+            else if (backgroundPicker.visibility == View.VISIBLE) backgroundPicker.back()
             else settingsOverlay.visibility = View.GONE
             return
         }
@@ -523,6 +548,7 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_PICTURES) backgroundPicker.refresh()
         EchoMuseRuntime.refreshPermissions()
     }
 
@@ -537,10 +563,12 @@ class MainActivity : Activity() {
         suspendedPanel = buildSuspendedLayout()
         settingsList = buildSettingsList()
         tuning = WakeTuning()
+        backgroundPicker = BackgroundPicker()
         settingsOverlay = FrameLayout(this).apply {
             visibility = View.GONE
             addView(settingsList, MATCH_PARENT, MATCH_PARENT)
             addView(tuning, MATCH_PARENT, MATCH_PARENT)
+            addView(backgroundPicker, MATCH_PARENT, MATCH_PARENT)
         }
 
         perimeterView = PerimeterFrameView(this)
@@ -606,10 +634,11 @@ class MainActivity : Activity() {
 
     private fun buildSuspendedLayout() = FrameLayout(this).apply {
         visibility = View.GONE
-        addView(ImageView(context).apply {
+        suspendedScenery = ImageView(context).apply {
             setImageResource(R.drawable.lake)
             scaleType = ImageView.ScaleType.CENTER_CROP
-        }, MATCH_PARENT, MATCH_PARENT)
+        }
+        addView(suspendedScenery, MATCH_PARENT, MATCH_PARENT)
         addView(View(context).apply { setBackgroundColor(0xB509152D.toInt()) }, MATCH_PARENT, MATCH_PARENT)
         place(label(getString(R.string.app_name), 24, true).apply {
             icon(R.drawable.ic_wave, 34, mint)
@@ -617,8 +646,7 @@ class MainActivity : Activity() {
             maxLines = 1
         }, 36, 24, 240, 54)
         place(roundButton(R.drawable.ic_gear, getString(R.string.cd_settings)) {
-            renderSettings(EchoMuseRuntime.state.value)
-            settingsOverlay.visibility = View.VISIBLE
+            openSettings()
         }, 866, 24, 54, 54)
         place(label(getString(R.string.suspended_title), 46, true), 0, 91, 960, 66)
         place(label(getString(R.string.suspended_subtitle), 30), 0, 170, 960, 54)
@@ -627,12 +655,19 @@ class MainActivity : Activity() {
     }
 
     private fun buildStandbyLayout() = FrameLayout(this).apply {
-        val lake = ImageView(context).apply {
+        standbyScenery = ImageView(context).apply {
             setImageResource(R.drawable.lake)
             scaleType = ImageView.ScaleType.FIT_XY
             translationX = 55f
         }
-        place(lake, -67, -34, 1094, 548)
+        place(standbyScenery, -67, -34, SCENERY_WIDTH, SCENERY_HEIGHT)
+        // Pictures can be bright, so darken them behind the white clock.
+        standbyPictureShade = View(context).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.RIGHT_LEFT,
+                intArrayOf(0x000A1536, 0x9E0A1536.toInt(), 0xBB0B1639.toInt()))
+            visibility = View.GONE
+        }
+        place(standbyPictureShade, 0, 0, 720, 480)
         val shade = View(context).apply {
             background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
                 intArrayOf(0x000A1536, 0x9E0A1536.toInt(), 0xBB0B1639.toInt()))
@@ -658,8 +693,7 @@ class MainActivity : Activity() {
         panel.place(standbyNightBtn, 356, 28, 54, 54)
         val gear = roundButton(R.drawable.ic_gear, getString(R.string.cd_settings)) {
             walk.stop()
-            renderSettings(EchoMuseRuntime.state.value)
-            settingsOverlay.visibility = View.VISIBLE
+            openSettings()
         }
         panel.place(gear, 424, 28, 54, 54)
         val clock = FrameLayout(context).apply {
@@ -711,12 +745,24 @@ class MainActivity : Activity() {
             setOnClickListener { standbyPrimaryCard.performClick() }
         }
         panel.place(talk, 40, 372, 438, 74)
-        walk = StandbyMotion(panel, lake, shade, portrait, clock, talk, listOf(gear, standbyNightBtn, brand))
+        walk = StandbyMotion(panel, standbyScenery, shade, standbyPictureShade, portrait, clock, talk, listOf(gear, standbyNightBtn, brand))
     }
 
     private fun buildCallLayout() = FrameLayout(this).apply {
         visibility = View.GONE
-        setBackgroundColor(0xFF11172E.toInt())
+        callScenery = ImageView(context).apply {
+            setImageResource(R.drawable.lake)
+            scaleType = ImageView.ScaleType.FIT_XY
+        }
+        place(callScenery, -67, -34, SCENERY_WIDTH, SCENERY_HEIGHT)
+        // Captions are read for longer than the clock, so this is darker than the standby shade.
+        val captionShade = View(context).apply {
+            background = GradientDrawable().apply {
+                orientation = GradientDrawable.Orientation.LEFT_RIGHT
+                setColors(intArrayOf(0x000A1536, 0xB40A1536.toInt(), 0xD80B1639.toInt()), floatArrayOf(0f, .33f, 1f))
+            }
+        }
+        place(captionShade, 240, 0, 720, 480)
         callName = label("", 24, true).apply {
             gravity = Gravity.CENTER_VERTICAL
             maxLines = 1
@@ -887,21 +933,21 @@ class MainActivity : Activity() {
         place(roundButton(R.drawable.ic_close, getString(R.string.cd_close)) {
             settingsOverlay.visibility = View.GONE
         }.apply { background = roundedBg(0xFF314161.toInt(), 27f) }, 866, 11, 54, 54)
-        fun group(title: Int, image: Int, y: Int): FrameLayout {
+        fun group(title: Int, image: Int, y: Int, rows: Int = 2): FrameLayout {
             val panel = settingsPanel()
             panel.place(label(getString(title), 24, true).apply {
                 gravity = Gravity.START or Gravity.CENTER_VERTICAL
                 setTextColor(mint)
                 icon(image, 32, mint)
                 compoundDrawablePadding = 12
-            }, 20, 0, 208, 120)
-            place(panel, 20, y, 920, 120)
+            }, 20, 0, 208, 8 + rows * 48)
+            place(panel, 20, y, 920, 8 + rows * 48)
             return panel
         }
         fun FrameLayout.row(title: Int, index: Int): LinearLayout {
             val line = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
-            line.addView(label(getString(title), 22).apply { gravity = Gravity.CENTER_VERTICAL }, LinearLayout.LayoutParams(0, 56, 1f))
-            place(line, 240, 4 + index * 56, 660, 56)
+            line.addView(label(getString(title), 22).apply { gravity = Gravity.CENTER_VERTICAL }, LinearLayout.LayoutParams(0, 48, 1f))
+            place(line, 240, 4 + index * 48, 660, 48)
             return line
         }
         fun LinearLayout.option(name: String, action: () -> Unit): TextView {
@@ -910,10 +956,10 @@ class MainActivity : Activity() {
                 background = settingsButtonBackground()
                 setOnClickListener { action() }
             }
-            addView(button, LinearLayout.LayoutParams(WRAP_CONTENT, 48).apply { marginStart = 14 })
+            addView(button, LinearLayout.LayoutParams(WRAP_CONTENT, 44).apply { marginStart = 14 })
             return button
         }
-        val conversation = group(R.string.settings_group_chat, R.drawable.ic_chat, 76)
+        val conversation = group(R.string.settings_group_chat, R.drawable.ic_chat, 72)
         chatButton = conversation.row(R.string.settings_row_chat, 0).option("") { showChatPicker() }.apply {
             minWidth = 128
             maxWidth = 416
@@ -926,7 +972,7 @@ class MainActivity : Activity() {
                 if (EchoMuseRuntime.state.value.videoCallEnabled != (index == 1)) EchoMuseRuntime.toggleVideoCallMode()
             }
         }
-        val wake = group(R.string.settings_group_wake, R.drawable.ic_wave, 208)
+        val wake = group(R.string.settings_group_wake, R.drawable.ic_wave, 186)
         wakeSwitch = android.widget.Switch(context).apply {
             contentDescription = getString(R.string.cd_wake_listening)
             thumbTintList = android.content.res.ColorStateList(
@@ -936,7 +982,7 @@ class MainActivity : Activity() {
             switchMinWidth = 70
             setOnClickListener { EchoMuseRuntime.setWakeWordEnabled(isChecked) }
         }
-        wake.row(R.string.settings_row_wake, 0).addView(wakeSwitch, 80, 56)
+        wake.row(R.string.settings_row_wake, 0).addView(wakeSwitch, 80, 48)
         sensitivityRow = wake.row(R.string.settings_row_sensitivity, 1)
         sensitivityValue = label("", 19, true).apply {
             minWidth = 128
@@ -949,17 +995,17 @@ class MainActivity : Activity() {
             compoundDrawablePadding = 12
             setCompoundDrawables(null, null, chevron, null)
         }
-        sensitivityRow.addView(sensitivityValue, WRAP_CONTENT, 48)
+        sensitivityRow.addView(sensitivityValue, WRAP_CONTENT, 44)
         sensitivityRow.setOnClickListener {
             if (!EchoMuseRuntime.beginWakeTuning()) {
                 Toast.makeText(context, R.string.tune_unavailable, Toast.LENGTH_SHORT).show()
             }
         }
-        val connection = group(R.string.settings_group_link, R.drawable.ic_link, 340)
+        val connection = group(R.string.settings_group_link, R.drawable.ic_link, 300)
         val pairing = connection.row(R.string.settings_row_pairing, 0)
-        pairStatus = label("", 18).apply {
+        pairStatus = label("", 16).apply {
             setTextColor(0xFFDFE9FF.toInt())
-            maxWidth = 212
+            maxWidth = 264
             maxLines = 2
             gravity = Gravity.END or Gravity.CENTER_VERTICAL
             ellipsize = TextUtils.TruncateAt.END
@@ -976,6 +1022,249 @@ class MainActivity : Activity() {
             settingsOverlay.visibility = View.GONE
             showTokenInputDialog()
         }.minWidth = 166
+        val display = group(R.string.settings_group_display, R.drawable.ic_sun, 414, rows = 1)
+        backgroundValue = display.row(R.string.settings_row_background, 0).option("") { backgroundPicker.open() }.apply {
+            minWidth = 128
+            maxWidth = 416
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.MIDDLE
+        }
+    }
+
+    private fun openSettings() {
+        backgroundPicker.visibility = View.GONE
+        renderSettings(EchoMuseRuntime.state.value)
+        settingsOverlay.visibility = View.VISIBLE
+    }
+
+    private inner class BackgroundPicker : FrameLayout(this@MainActivity) {
+        private inner class Cell(val name: String, val thumbnail: File?, val selected: Boolean, val action: () -> Unit)
+
+        private val root = BackgroundPictures.root()
+        private var folder = root
+        private var cells = emptyList<Cell>()
+        private var listing: Job? = null
+        private val thumbnails = LruCache<String, Bitmap>(48)
+        private val decoding = Dispatchers.IO.limitedParallelism(2)
+        private val title = label("", 30, true).apply {
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.MIDDLE
+        }
+        private val note = label("", 22).apply { setTextColor(0xFFDFE9FF.toInt()) }
+        private val adapter = object : BaseAdapter() {
+            override fun getCount() = cells.size
+            override fun getItem(position: Int) = cells[position]
+            override fun getItemId(position: Int) = position.toLong()
+            override fun getView(position: Int, old: View?, parent: ViewGroup): View {
+                val view = old as? CellView ?: CellView()
+                view.show(cells[position])
+                return view
+            }
+        }
+        private val grid = GridView(context).apply {
+            numColumns = 4
+            horizontalSpacing = 12
+            verticalSpacing = 12
+            clipToPadding = false
+            setPadding(0, 0, 0, 16)
+            adapter = this@BackgroundPicker.adapter
+            setOnItemClickListener { _, _, position, _ -> cells.getOrNull(position)?.action?.invoke() }
+        }
+
+        init {
+            visibility = View.GONE
+            isClickable = true
+            setBackgroundColor(0xFF0B1123.toInt())
+            place(roundButton(R.drawable.ic_back, getString(R.string.background_back)) { back() }
+                .apply { background = roundedBg(0xFF314161.toInt(), 27f) }, 40, 11, 54, 54)
+            place(title, 112, 8, 808, 60)
+            place(grid, 20, 76, 920, 404)
+            place(note, 40, 260, 880, 120)
+        }
+
+        private inner class CellView : FrameLayout(this@MainActivity) {
+            private val picture = ImageView(context).apply { scaleType = ImageView.ScaleType.FIT_XY }
+            private val name = label("", 18, true).apply {
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.MIDDLE
+                setPadding(10, 0, 10, 0)
+            }
+            private var job: Job? = null
+
+            init {
+                layoutParams = android.widget.AbsListView.LayoutParams(MATCH_PARENT, 150)
+                outlineProvider = roundedOutline(18f)
+                clipToOutline = true
+                // The rounded corners let a little of this color through around the picture, so keep it dark.
+                setBackgroundColor(0xFF253555.toInt())
+                addView(picture, LayoutParams(MATCH_PARENT, 112))
+                addView(name, LayoutParams(MATCH_PARENT, 38, Gravity.BOTTOM))
+            }
+
+            fun show(cell: Cell) {
+                job?.cancel()
+                name.text = cell.name
+                name.setTextColor(if (cell.selected) ink else Color.WHITE)
+                isSelected = cell.selected
+                name.setBackgroundColor(if (cell.selected) mint else Color.TRANSPARENT)
+                val file = cell.thumbnail
+                if (file == null) {
+                    picture.setImageResource(R.drawable.lake)
+                    return
+                }
+                val key = "${file.path}|${file.lastModified()}"
+                val cached = thumbnails[key]
+                picture.setImageBitmap(cached)
+                if (cached != null) return
+                job = uiScope.launch {
+                    val bitmap = withContext(decoding) { BackgroundPictures.decode(file, 224, 112) } ?: return@launch
+                    thumbnails.put(key, bitmap)
+                    picture.setImageBitmap(bitmap)
+                }
+            }
+        }
+
+        fun open() {
+            val choice = EchoMuseRuntime.state.value.standbyBackground
+            folder = File(root, choice.substringBeforeLast('/', "")).takeIf { it.isDirectory } ?: root
+            visibility = View.VISIBLE
+            if (checkSelfPermission(picturePermission) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(arrayOf(picturePermission), REQ_PICTURES)
+            }
+            refresh()
+        }
+
+        fun refresh() {
+            reload()
+            scanPictures(root) { runOnUiThread { if (visibility == View.VISIBLE) reload() } }
+        }
+
+        fun back() {
+            if (folder == root) visibility = View.GONE else enter(folder.parentFile ?: root)
+        }
+
+        private fun enter(target: File) {
+            folder = target
+            reload()
+            grid.setSelection(0)
+        }
+
+        private fun choose(choice: String) {
+            // Load again even if the choice is the same, because the picture itself may have been replaced.
+            backgroundChoice = ""
+            backgroundPicture = null
+            backgroundDue = 0L
+            EchoMuseRuntime.setStandbyBackground(choice)
+            refreshBackground(EchoMuseRuntime.state.value)
+            visibility = View.GONE
+        }
+
+        private fun reload() {
+            val folder = folder
+            val choice = EchoMuseRuntime.state.value.standbyBackground
+            title.text = if (folder == root) getString(R.string.background_title) else folder.relativeTo(root).path
+            listing?.cancel()
+            listing = uiScope.launch {
+                val found = withContext(Dispatchers.IO) {
+                    val content = BackgroundPictures.list(folder)
+                    content to content.folders.map { it to BackgroundPictures.list(it) }
+                }
+                val (content, folders) = found
+                cells = buildList {
+                    if (folder == root) {
+                        add(Cell(getString(R.string.background_default), null, choice.isEmpty()) { choose("") })
+                    } else if (content.pictures.isNotEmpty()) {
+                        val all = folder.relativeTo(root).path + "/"
+                        add(Cell(getString(R.string.background_all, content.pictures.size), content.pictures[0], choice == all) {
+                            choose(all)
+                        })
+                    }
+                    folders.filter { (_, inside) -> inside.pictures.isNotEmpty() || inside.folders.isNotEmpty() }
+                        .forEach { (file, inside) ->
+                            val name = getString(R.string.background_folder, file.name, inside.pictures.size)
+                            val selected = choice.startsWith(file.relativeTo(root).path + "/")
+                            add(Cell(name, inside.pictures.firstOrNull(), selected) { enter(file) })
+                        }
+                    content.pictures.forEach { file ->
+                        val path = file.relativeTo(root).path
+                        add(Cell(file.name, file, choice == path) { choose(path) })
+                    }
+                }
+                adapter.notifyDataSetChanged()
+                note.text = when {
+                    checkSelfPermission(picturePermission) != PackageManager.PERMISSION_GRANTED ->
+                        getString(R.string.background_permission)
+                    folder == root && cells.size == 1 -> getString(R.string.background_empty)
+                    else -> ""
+                }
+            }
+        }
+    }
+
+    private val picturePermission = if (Build.VERSION.SDK_INT >= 33) {
+        Manifest.permission.READ_MEDIA_IMAGES
+    } else {
+        Manifest.permission.READ_EXTERNAL_STORAGE
+    }
+
+    // Android 11 hides files from other apps until they are indexed, which some ways of copying do not trigger.
+    private fun scanPictures(folder: File, done: () -> Unit = {}) {
+        MediaScannerConnection.scanFile(applicationContext, arrayOf(folder.path), null) { _, _ -> done() }
+    }
+
+    /** Loads the chosen background when it changes, and the next picture of a folder when it is due. */
+    private fun refreshBackground(st: EchoMuseUiState) {
+        val choice = st.standbyBackground
+        val changed = choice != backgroundChoice
+        if (!changed && (SystemClock.elapsedRealtime() < backgroundDue || !standbyContainer.isShown)) return
+        val current = backgroundPicture.takeUnless { changed }
+        backgroundChoice = choice
+        backgroundDue = Long.MAX_VALUE
+        backgroundJob?.cancel()
+        if (choice.isEmpty()) {
+            showBackground(null, null)
+            return
+        }
+        backgroundJob = uiScope.launch {
+            val found = withContext(Dispatchers.IO) {
+                val file = File(BackgroundPictures.root(), choice)
+                val files = if (choice.endsWith("/")) {
+                    BackgroundPictures.candidates(BackgroundPictures.list(file).pictures, current)
+                } else {
+                    listOf(file)
+                }
+                // A folder with one picture comes back to the picture already on screen.
+                files.firstNotNullOfOrNull { next ->
+                    if (next == current) next to null
+                    else BackgroundPictures.decode(next, SCENERY_WIDTH, SCENERY_HEIGHT)?.let { next to it }
+                }
+            }
+            if (found == null) {
+                showBackground(null, null)
+            } else if (found.second != null) {
+                showBackground(found.first, found.second)
+            }
+            // Index pictures copied meanwhile, so that the next change finds them.
+            if (choice.endsWith("/")) scanPictures(File(BackgroundPictures.root(), choice))
+            // Storage may not be ready right after boot, so a missing picture is tried again.
+            backgroundDue = when {
+                found == null -> SystemClock.elapsedRealtime() + BACKGROUND_RETRY_MS
+                choice.endsWith("/") -> SystemClock.elapsedRealtime() + BACKGROUND_INTERVAL_MS
+                else -> Long.MAX_VALUE
+            }
+        }
+    }
+
+    private fun showBackground(file: File?, bitmap: Bitmap?) {
+        if (file == null && backgroundPicture == null && standbyPictureShade.visibility == View.GONE) return
+        backgroundPicture = file
+        fun image(): Drawable = bitmap?.let { BitmapDrawable(resources, it) } ?: getDrawable(R.drawable.lake)!!
+        val shown = standbyScenery.drawable.let { if (it is TransitionDrawable) it.getDrawable(1) else it }
+        standbyScenery.setImageDrawable(TransitionDrawable(arrayOf(shown, image())).apply { startTransition(800) })
+        suspendedScenery.setImageDrawable(image())
+        callScenery.setImageDrawable(image())
+        standbyPictureShade.visibility = if (file == null) View.GONE else View.VISIBLE
     }
 
     private inner class WakeTuning : FrameLayout(this@MainActivity) {
@@ -1410,6 +1699,8 @@ class MainActivity : Activity() {
     }
 
     private fun renderCall(st: EchoMuseUiState) {
+        // The scenery stays where the standby screen left it.
+        callScenery.translationX = standbyScenery.translationX
         callName.text = st.museName
         callMode.text = when {
             !st.videoCallEnabled -> getString(R.string.call_mode_voice)
@@ -1563,6 +1854,13 @@ class MainActivity : Activity() {
         sensitivityRow.alpha = if (st.wakeWordEnabled) 1f else 0.45f
         sensitivityValue.text = presets[st.wakeThreshold]?.let { getString(it) }
             ?: getString(R.string.settings_sensitivity_custom, formatThreshold(st.wakeThreshold))
+        val background = st.standbyBackground
+        val backgroundName = background.trimEnd('/').substringAfterLast('/')
+        backgroundValue.text = when {
+            background.isEmpty() -> getString(R.string.background_default)
+            background.endsWith("/") -> getString(R.string.background_rotating, backgroundName)
+            else -> backgroundName
+        } + "  ▾"
         modeButtons.forEachIndexed { i, button -> button.selectOption((i == 1) == st.videoCallEnabled) }
         tokenStatus.text = if (st.hasSdkToken) getString(R.string.settings_token_registered) else getString(R.string.settings_token_unregistered)
         pairStatus.text = st.bleName + " • " + if (st.isPaired) st.linkStatusText else getString(R.string.settings_pair_disconnected)

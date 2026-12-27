@@ -112,6 +112,16 @@
     <string name="settings_group_chat">Conversation</string>
     <string name="settings_group_wake">Hey Muse</string>
     <string name="settings_group_link">Connection</string>
+    <string name="settings_group_display">Display</string>
+    <string name="settings_row_background">Standby background</string>
+    <string name="background_title">Choose a background</string>
+    <string name="background_back">Back</string>
+    <string name="background_default">Default</string>
+    <string name="background_all">Rotate all (%1$d)</string>
+    <string name="background_folder">%1$s (%2$d)</string>
+    <string name="background_rotating">Rotating %1$s</string>
+    <string name="background_empty">Pictures you put in the device\'s Pictures folder appear here.</string>
+    <string name="background_permission">Allow storage access to show your pictures.</string>
     <string name="settings_sensitivity_custom">Custom %1$s</string>
     <string name="tune_title">Hey Muse sensitivity</string>
     <string name="tune_back">Return to settings without saving</string>
