@@ -47,7 +47,9 @@ internal class AudioCaptureLoop(
     private val wakeCalls: WakeCallGuard,
     private val isCallActive: () -> Boolean,
     private val canListen: () -> Boolean,
-    private val onWake: (Long) -> Unit,
+    /** The clip is present only when the speaker must be checked before starting a call. */
+    private val onWake: (Long, ShortArray?) -> Unit,
+    private val onVoiceSample: (VoiceTraining, ShortArray) -> Unit,
     private val onOverflow: () -> Unit,
 ) {
     private var audioLoopJob: Job? = null
@@ -72,6 +74,7 @@ internal class AudioCaptureLoop(
                     val muteSamples = RealtimeVoiceCall.SAMPLE_RATE * 600 / 1000
                     var detectorGeneration = -1L
                     var measurement: WakeMeasurement? = null
+                    val recent = RecentAudio()
 
                     while (isActive && _state.value.hasMicPermission) {
                         val generation = wakeCalls.generation
@@ -99,6 +102,7 @@ internal class AudioCaptureLoop(
                             detector.resetWithThreshold((request?.threshold ?: curState.wakeThreshold) / 100f)
                             detectorGeneration = generation
                             measurement = request?.let { WakeMeasurement(it) }
+                            recent.clear()
                         }
 
                         val inCooldown = nowElapsed < curState.postHangupGuardUntilElapsedMs
@@ -110,11 +114,15 @@ internal class AudioCaptureLoop(
                             curState.effectiveStage == ScreenStage.STANDBY &&
                             !hwMuted
 
+                        val training = curState.voiceTraining
+                            ?.takeIf { it.phase == VoiceTraining.Phase.LISTENING && !callActive && !hwMuted }
+                        val checkVoice = curState.voiceMatchEnabled && curState.voiceEnrolled
                         var woke = false
-                        if (shouldDetect || measurement != null) {
+                        if (shouldDetect || measurement != null || training != null) {
                             val readTotal = pcmBytes.size / 2
                             ByteBuffer.wrap(pcmBytes).order(ByteOrder.LITTLE_ENDIAN)
                                 .asShortBuffer().get(frameShorts, 0, readTotal)
+                            if (training != null || checkVoice) recent.push(frameShorts, readTotal)
                             val hit = detector.feed24k(frameShorts, readTotal)
                             val test = measurement
                             if (test != null) {
@@ -125,6 +133,12 @@ internal class AudioCaptureLoop(
                                 }
                                 if (result != null) {
                                     _state.update { it.finishWakeTest(test.request, result) }
+                                }
+                            } else if (training != null) {
+                                if (hit) {
+                                    onVoiceSample(training, recent.snapshot())
+                                    detector.reset()
+                                    recent.clear()
                                 }
                             } else {
                                 woke = hit
@@ -145,7 +159,8 @@ internal class AudioCaptureLoop(
 
                         if (woke && !isCallActive()) {
                             detector.reset()
-                            onWake(generation)
+                            onWake(generation, if (checkVoice) recent.snapshot() else null)
+                            recent.clear()
                         }
                     }
                 } catch (e: CancellationException) {

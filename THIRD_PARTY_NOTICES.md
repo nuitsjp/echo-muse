@@ -152,7 +152,14 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ---
 
-## 6. Runtime Maven Dependencies (Fetched via Gradle)
+## 6. Voice match: 3D-Speaker CAM++ and ONNX Runtime
+
+- **Speaker model**: `speech_campplus_sv_zh_en_16k-common_advanced` from [3D-Speaker](https://github.com/modelscope/3D-Speaker), in the ONNX form published by [`sherpa-onnx`](https://github.com/k2-fsa/sherpa-onnx/releases/tag/speaker-recongition-models). Downloaded at build time and bundled in the APK as `assets/speaker.onnx` — Apache License 2.0
+- **ONNX Runtime** (`com.microsoft.onnxruntime:onnxruntime-android`) — MIT License, Copyright (c) Microsoft Corporation
+
+---
+
+## 7. Runtime Maven Dependencies (Fetched via Gradle)
 
 - **Kotlin Coroutines** (`org.jetbrains.kotlinx:kotlinx-coroutines-*`) — Apache License 2.0
 - **Gson** (`com.google.code.gson:gson`, transitive via `muse-gadget-android:core`) — Apache License 2.0

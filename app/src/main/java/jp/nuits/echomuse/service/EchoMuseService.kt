@@ -18,6 +18,8 @@ import android.os.IBinder
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
+import java.util.concurrent.atomic.AtomicBoolean
+import jp.nuits.echomuse.BuildConfig
 import android.view.Surface
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
@@ -227,11 +229,16 @@ object EchoMuseRuntime {
     )
     private val preRollBuffer = PreRollFrameBuffer()
     private val wakeCalls = WakeCallGuard()
+    private var speakerModel: SpeakerModel? = null
+    @Volatile private var voiceProfile: FloatArray? = null
+    private val voiceTakes = mutableListOf<FloatArray>()
+    private val checkingVoice = AtomicBoolean()
 
     private val capture = AudioCaptureLoop(
         scope, _state, preRollBuffer, wakeCalls, { isCallActive },
         { closingCallJob?.isCompleted != false && !pendingEndCalls.paused },
-        { generation -> startVoiceCall(wakeGeneration = generation) },
+        ::onWake,
+        ::onVoiceSample,
     ) {
         hangupCall("input_overflow")
         _state.update {
@@ -273,6 +280,8 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                 val threshold = ctx.getSharedPreferences("wake", Context.MODE_PRIVATE)
                     .getInt("threshold", WakeTest.DEFAULT)
                 _state.update { it.copy(wakeThreshold = threshold) }
+                speakerModel = SpeakerModel(ctx)
+                loadVoiceProfile(ctx)
                 val dir = File(ctx.filesDir, "musegadget")
                 storeDir = dir
                 store = GadgetStateStore(dir)
@@ -447,7 +456,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         if (enabled) pendingEndCalls.resumeListening()
         val stop = synchronized(callLock) {
             _state.update {
-                it.copy(wakeWordEnabled = enabled, wakeTuning = false, wakeTest = null).clearEndWarning()
+                it.copy(wakeWordEnabled = enabled, wakeTuning = false, wakeTest = null, voiceTraining = null).clearEndWarning()
             }
             if (enabled) {
                 wakeCalls.reset()
@@ -457,12 +466,14 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         if (stop != null) hangupCall(expectedCall = stop)
     }
 
-    fun beginWakeTuning(): Boolean = synchronized(callLock) {
+    fun beginWakeTuning(): Boolean = beginTuning(null)
+
+    private fun beginTuning(training: VoiceTraining?): Boolean = synchronized(callLock) {
         val state = _state.value
         if (isCallActive || !state.wakeWordEnabled || state.effectiveStage != ScreenStage.STANDBY) {
             return false
         }
-        _state.update { it.copy(wakeTuning = true, wakeTest = null, wakeListeningActive = false) }
+        _state.update { it.copy(wakeTuning = true, wakeTest = null, voiceTraining = training, wakeListeningActive = false) }
         wakeCalls.reset()
         true
     }
@@ -470,7 +481,8 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
     fun startWakeTest(threshold: Int) {
         val request = WakeTest(threshold)
         synchronized(callLock) {
-            if (!_state.value.wakeTuning || _state.value.wakeTest?.running == true) return
+            val state = _state.value
+            if (!state.wakeTuning || state.voiceTraining != null || state.wakeTest?.running == true) return
             _state.update { it.copy(wakeTest = request) }
         }
         // A stalled or unavailable microphone must not leave the screen waiting forever.
@@ -488,10 +500,140 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                     ?.edit()?.putInt("threshold", threshold)?.apply()
             }
             _state.update {
-                it.copy(wakeTuning = false, wakeTest = null, wakeThreshold = threshold ?: it.wakeThreshold)
+                it.copy(
+                    wakeTuning = false, wakeTest = null, voiceTraining = null,
+                    wakeThreshold = threshold ?: it.wakeThreshold,
+                )
             }
             wakeCalls.reset()
+            voiceTakes.clear()
         }
+        if (!_state.value.voiceMatchEnabled) scope.launch { speakerModel?.release() }
+    }
+
+    private fun voicePrefs() = appContext?.getSharedPreferences("voice", Context.MODE_PRIVATE)
+
+    private fun loadVoiceProfile(ctx: Context) {
+        val prefs = ctx.getSharedPreferences("voice", Context.MODE_PRIVATE)
+        // Vectors from different models are not comparable.
+        voiceProfile = prefs.getString("profile", null)
+            ?.takeIf { prefs.getString("model", null) == BuildConfig.SPEAKER_MODEL_SHA256 }
+            ?.let { runCatching { VoiceProfile.decode(it) }.getOrNull() }
+        val enabled = voiceProfile != null && prefs.getBoolean("enabled", false)
+        _state.update {
+            it.copy(
+                voiceEnrolled = voiceProfile != null, voiceMatchEnabled = enabled,
+                voiceCutoff = prefs.getInt("cutoff", VoiceProfile.NORMAL),
+            )
+        }
+        if (enabled) preloadSpeakerModel()
+    }
+
+    private fun preloadSpeakerModel() {
+        scope.launch {
+            runCatching { speakerModel?.load() }.onFailure { Log.w("EchoMuse", "Speaker model unavailable: ${it.message}") }
+        }
+    }
+
+    private fun onWake(generation: Long, clip: ShortArray?) {
+        if (clip == null) {
+            startVoiceCall(wakeGeneration = generation)
+            return
+        }
+        // Inference takes a few hundred milliseconds, so it must not stall microphone reads.
+        if (!checkingVoice.compareAndSet(false, true)) return
+        scope.launch {
+            try {
+                val accepted = try {
+                    val score = VoiceProfile.score(requireNotNull(voiceProfile), requireNotNull(speakerModel).embed(clip))
+                    val cutoff = _state.value.voiceCutoff
+                    Log.i("EchoMuse", "Voice match score=$score cutoff=$cutoff")
+                    score >= cutoff
+                } catch (e: Exception) {
+                    // This filters accidental wake-ups; it is not a lock. A broken model must not disable Hey Muse.
+                    Log.w("EchoMuse", "Voice match skipped: ${e.message}")
+                    true
+                }
+                if (accepted) startVoiceCall(wakeGeneration = generation)
+            } finally {
+                checkingVoice.set(false)
+            }
+        }
+    }
+
+    /** With a saved voice the screen starts listening at once so the user can try it. */
+    fun beginVoiceTraining(): Boolean {
+        val phase = if (_state.value.voiceEnrolled) VoiceTraining.Phase.LISTENING else VoiceTraining.Phase.READY
+        if (!beginTuning(VoiceTraining(phase))) return false
+        preloadSpeakerModel()
+        return true
+    }
+
+    fun startVoiceEnrollment() = synchronized(callLock) {
+        if (_state.value.voiceTraining == null) return@synchronized
+        voiceTakes.clear()
+        wakeCalls.reset()
+        _state.update { it.copy(voiceTraining = VoiceTraining(VoiceTraining.Phase.LISTENING, enrolling = true)) }
+    }
+
+    private fun onVoiceSample(request: VoiceTraining, clip: ShortArray) {
+        val working = request.copy(phase = VoiceTraining.Phase.WORKING)
+        synchronized(callLock) {
+            if (_state.value.voiceTraining !== request) return
+            _state.update { it.copy(voiceTraining = working) }
+        }
+        scope.launch {
+            val voice = runCatching { requireNotNull(speakerModel).embed(clip) }
+                .onFailure { Log.w("EchoMuse", "Voice sample failed: ${it.message}") }.getOrNull()
+            synchronized(callLock) {
+                if (_state.value.voiceTraining !== working) return@launch
+                val profile = voiceProfile
+                val next = working.copy(phase = VoiceTraining.Phase.LISTENING, notice = VoiceTraining.Notice.NONE)
+                val result = when {
+                    voice == null -> next.copy(notice = VoiceTraining.Notice.FAILED)
+                    !request.enrolling -> next.copy(score = profile?.let { VoiceProfile.score(it, voice) })
+                    !VoiceProfile.belongs(voiceTakes, voice) -> next.copy(notice = VoiceTraining.Notice.MISMATCH)
+                    else -> {
+                        voiceTakes.add(voice)
+                        if (voiceTakes.size < VoiceProfile.SAMPLES) next.copy(samples = voiceTakes.size)
+                        else {
+                            saveVoiceProfile(VoiceProfile.average(voiceTakes))
+                            voiceTakes.clear()
+                            VoiceTraining(VoiceTraining.Phase.LISTENING, notice = VoiceTraining.Notice.SAVED)
+                        }
+                    }
+                }
+                _state.update { it.copy(voiceTraining = result) }
+            }
+        }
+    }
+
+    private fun saveVoiceProfile(profile: FloatArray) {
+        voiceProfile = profile
+        voicePrefs()?.edit()?.putString("profile", VoiceProfile.encode(profile))
+            ?.putString("model", BuildConfig.SPEAKER_MODEL_SHA256)?.putBoolean("enabled", true)?.apply()
+        _state.update { it.copy(voiceEnrolled = true, voiceMatchEnabled = true) }
+    }
+
+    fun deleteVoiceProfile() = synchronized(callLock) {
+        voicePrefs()?.edit()?.remove("profile")?.remove("model")?.remove("enabled")?.apply()
+        voiceProfile = null
+        voiceTakes.clear()
+        _state.update {
+            it.copy(voiceEnrolled = false, voiceMatchEnabled = false,
+                voiceTraining = it.voiceTraining?.let { VoiceTraining() })
+        }
+    }
+
+    fun setVoiceMatchEnabled(enabled: Boolean) {
+        if (enabled && !_state.value.voiceEnrolled) return
+        voicePrefs()?.edit()?.putBoolean("enabled", enabled)?.apply()
+        _state.update { it.copy(voiceMatchEnabled = enabled) }
+    }
+
+    fun setVoiceCutoff(cutoff: Int) {
+        voicePrefs()?.edit()?.putInt("cutoff", cutoff)?.apply()
+        _state.update { it.copy(voiceCutoff = cutoff) }
     }
 
     fun toggleNightDim() {

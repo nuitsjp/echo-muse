@@ -73,6 +73,8 @@ import jp.nuits.echomuse.service.EchoMuseUiState
 import jp.nuits.echomuse.service.ErrorSeverity
 import jp.nuits.echomuse.service.MediaAccessService
 import jp.nuits.echomuse.service.ScreenStage
+import jp.nuits.echomuse.service.VoiceProfile
+import jp.nuits.echomuse.service.VoiceTraining
 import jp.nuits.echomuse.service.WakeTest
 import jp.nuits.muse.protocol.AvatarAssets
 import jp.nuits.muse.protocol.GadgetStateStore
@@ -321,6 +323,8 @@ class MainActivity : Activity() {
     private lateinit var sensitivityRow: LinearLayout
     private lateinit var sensitivityValue: TextView
     private lateinit var tuning: WakeTuning
+    private lateinit var voiceValue: TextView
+    private lateinit var voicePage: VoicePage
     private val presets = mapOf(
         WakeTest.LOW to R.string.settings_sensitivity_low,
         WakeTest.DEFAULT to R.string.settings_sensitivity_default,
@@ -450,7 +454,7 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         if (::settingsOverlay.isInitialized && settingsOverlay.visibility == View.VISIBLE) {
-            if (tuning.visibility == View.VISIBLE) EchoMuseRuntime.endWakeTuning()
+            if (EchoMuseRuntime.state.value.wakeTuning) EchoMuseRuntime.endWakeTuning()
             else settingsOverlay.visibility = View.GONE
             return
         }
@@ -537,10 +541,12 @@ class MainActivity : Activity() {
         suspendedPanel = buildSuspendedLayout()
         settingsList = buildSettingsList()
         tuning = WakeTuning()
+        voicePage = VoicePage()
         settingsOverlay = FrameLayout(this).apply {
             visibility = View.GONE
             addView(settingsList, MATCH_PARENT, MATCH_PARENT)
             addView(tuning, MATCH_PARENT, MATCH_PARENT)
+            addView(voicePage, MATCH_PARENT, MATCH_PARENT)
         }
 
         perimeterView = PerimeterFrameView(this)
@@ -936,9 +942,7 @@ class MainActivity : Activity() {
             switchMinWidth = 70
             setOnClickListener { EchoMuseRuntime.setWakeWordEnabled(isChecked) }
         }
-        wake.row(R.string.settings_row_wake, 0).addView(wakeSwitch, 80, 56)
-        sensitivityRow = wake.row(R.string.settings_row_sensitivity, 1)
-        sensitivityValue = label("", 19, true).apply {
+        fun chevronButton() = label("", 19, true).apply {
             minWidth = 128
             setPadding(24, 0, 14, 0)
             background = settingsButtonBackground()
@@ -949,6 +953,18 @@ class MainActivity : Activity() {
             compoundDrawablePadding = 12
             setCompoundDrawables(null, null, chevron, null)
         }
+        val wakeRow = wake.row(R.string.settings_row_wake, 0)
+        voiceValue = chevronButton().apply {
+            setOnClickListener {
+                if (!EchoMuseRuntime.beginVoiceTraining()) {
+                    Toast.makeText(context, R.string.tune_unavailable, Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        wakeRow.addView(voiceValue, LinearLayout.LayoutParams(WRAP_CONTENT, 48).apply { marginEnd = 14 })
+        wakeRow.addView(wakeSwitch, 80, 56)
+        sensitivityRow = wake.row(R.string.settings_row_sensitivity, 1)
+        sensitivityValue = chevronButton()
         sensitivityRow.addView(sensitivityValue, WRAP_CONTENT, 48)
         sensitivityRow.setOnClickListener {
             if (!EchoMuseRuntime.beginWakeTuning()) {
@@ -976,6 +992,132 @@ class MainActivity : Activity() {
             settingsOverlay.visibility = View.GONE
             showTokenInputDialog()
         }.minWidth = 166
+    }
+
+    /** Registers a voice and shows how closely each "Hey Muse" matches it. Changes apply at once. */
+    private inner class VoicePage : FrameLayout(this@MainActivity) {
+        private val secondary = 0xFFDFE9FF.toInt()
+        private val amber = 0xFFFFCF87.toInt()
+        private val status = label("", 25, true).apply {
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        private val hint = caption()
+        private val enroll = button("") { EchoMuseRuntime.startVoiceEnrollment() }
+        private val score = label("", 72, true)
+        private val verdict = label("", 22, true)
+        private val cutoff = caption().apply { gravity = Gravity.CENTER }
+        private val delete = button(getString(R.string.voice_delete)) { EchoMuseRuntime.deleteVoiceProfile() }
+        private val anyone = button(getString(R.string.voice_anyone)) { EchoMuseRuntime.setVoiceMatchEnabled(false) }
+        private val onlyMe = button(getString(R.string.voice_only_me)) { EchoMuseRuntime.setVoiceMatchEnabled(true) }
+        private val levels = mapOf(
+            VoiceProfile.LOOSE to R.string.voice_loose,
+            VoiceProfile.NORMAL to R.string.voice_normal,
+            VoiceProfile.STRICT to R.string.voice_strict,
+        ).mapValues { (value, title) -> button(getString(title)) { EchoMuseRuntime.setVoiceCutoff(value) } }
+
+        private fun caption() = label("", 17).apply {
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            setTextColor(secondary)
+        }
+
+        private fun button(title: String, action: () -> Unit) = label(title, 19, true).apply {
+            background = settingsButtonBackground()
+            maxLines = 1
+            setOnClickListener { action() }
+        }
+
+        private fun heading(title: Int) = label(getString(title), 20, true).apply {
+            setTextColor(mint)
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+        }
+
+        init {
+            visibility = View.GONE
+            isClickable = true
+            setBackgroundColor(0xFF0B1123.toInt())
+            place(roundButton(R.drawable.ic_back, getString(R.string.voice_back)) {
+                EchoMuseRuntime.endWakeTuning()
+            }.apply { background = roundedBg(0xFF314161.toInt(), 27f) }, 40, 11, 54, 54)
+            place(label(getString(R.string.voice_title), 30, true).apply {
+                gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            }, 112, 8, 800, 60)
+
+            val guide = settingsPanel()
+            place(guide, 20, 76, 520, 236)
+            guide.place(status, 20, 14, 480, 52)
+            guide.place(hint, 20, 68, 480, 72)
+            enroll.setPadding(32, 0, 32, 0)
+            guide.addView(enroll, FrameLayout.LayoutParams(WRAP_CONTENT, 58, Gravity.CENTER_HORIZONTAL).apply {
+                topMargin = 154
+            })
+
+            val match = settingsPanel()
+            place(match, 552, 76, 388, 236)
+            match.place(heading(R.string.voice_score), 20, 10, 348, 36)
+            match.place(score, 20, 36, 348, 88)
+            match.place(verdict, 20, 122, 348, 34)
+            match.place(cutoff, 20, 154, 348, 26)
+            match.place(delete, 94, 184, 200, 44)
+
+            val options = settingsPanel()
+            place(options, 20, 324, 920, 136)
+            options.place(heading(R.string.voice_who), 20, 18, 100, 56)
+            options.place(anyone, 120, 20, 134, 52)
+            options.place(onlyMe, 264, 20, 156, 52)
+            options.place(heading(R.string.voice_level), 456, 18, 100, 56)
+            levels.values.forEachIndexed { i, level -> options.place(level, 556 + 116 * i, 20, 106, 52) }
+            options.place(caption().apply {
+                setText(R.string.voice_note)
+                icon(R.drawable.ic_info, 22, secondary)
+            }, 20, 82, 880, 44)
+        }
+
+        private fun TextView.enable(enabled: Boolean) {
+            isEnabled = enabled
+            alpha = if (enabled) 1f else 0.45f
+        }
+
+        fun render(st: EchoMuseUiState, training: VoiceTraining) {
+            val working = training.phase == VoiceTraining.Phase.WORKING
+            val warning = training.notice == VoiceTraining.Notice.MISMATCH || training.notice == VoiceTraining.Notice.FAILED
+            status.text = when {
+                working -> getString(R.string.voice_working)
+                training.enrolling -> getString(R.string.voice_enrolling, training.samples + 1, VoiceProfile.SAMPLES)
+                training.notice == VoiceTraining.Notice.SAVED -> getString(R.string.voice_saved)
+                st.voiceEnrolled -> getString(R.string.voice_try)
+                else -> getString(R.string.voice_ready)
+            }
+            status.icon(if (training.notice == VoiceTraining.Notice.SAVED) R.drawable.ic_detected else R.drawable.ic_mic, 32, mint)
+            status.setTextColor(mint)
+            hint.setTextColor(if (warning) amber else secondary)
+            hint.setText(when {
+                training.notice == VoiceTraining.Notice.MISMATCH -> R.string.voice_mismatch
+                training.notice == VoiceTraining.Notice.FAILED -> R.string.voice_failed
+                training.enrolling -> R.string.voice_enroll_hint
+                st.voiceEnrolled -> R.string.voice_try_hint
+                else -> R.string.voice_ready_hint
+            })
+            enroll.setText(when {
+                training.enrolling -> R.string.voice_restart
+                st.voiceEnrolled -> R.string.voice_again
+                else -> R.string.voice_start
+            })
+            enroll.enable(!working)
+            val value = training.score
+            val matched = value != null && value >= st.voiceCutoff
+            score.text = value?.toString() ?: "—"
+            score.setTextColor(if (value == null || matched) mint else amber)
+            verdict.setTextColor(if (matched) mint else amber)
+            verdict.text = if (value == null) "" else getString(if (matched) R.string.voice_match else R.string.voice_other)
+            cutoff.text = getString(R.string.voice_cutoff, st.voiceCutoff)
+            delete.visibility = if (st.voiceEnrolled) View.VISIBLE else View.INVISIBLE
+            delete.enable(!working && !training.enrolling)
+            anyone.selectOption(!st.voiceMatchEnabled)
+            onlyMe.selectOption(st.voiceMatchEnabled)
+            onlyMe.enable(st.voiceEnrolled)
+            levels.forEach { (level, view) -> view.selectOption(level == st.voiceCutoff) }
+        }
     }
 
     private inner class WakeTuning : FrameLayout(this@MainActivity) {
@@ -1546,11 +1688,16 @@ class MainActivity : Activity() {
 
     private fun renderSettings(st: EchoMuseUiState) {
         settingsList.visibility = if (st.wakeTuning) View.GONE else View.VISIBLE
+        val training = st.voiceTraining
+        voicePage.visibility = if (st.wakeTuning && training != null) View.VISIBLE else View.GONE
         if (st.wakeTuning) {
-            tuning.render(st)
+            if (training != null) voicePage.render(st, training) else tuning.render(st)
             return
         }
         tuning.visibility = View.GONE
+        voiceValue.setText(if (st.voiceMatchEnabled) R.string.voice_only_me else R.string.voice_anyone)
+        voiceValue.isEnabled = st.wakeWordEnabled
+        voiceValue.alpha = if (st.wakeWordEnabled) 1f else 0.45f
         val selectedChat = st.chats?.selected
         chatButton.text = when (selectedChat) {
             null -> getString(R.string.settings_chat_load_error)
