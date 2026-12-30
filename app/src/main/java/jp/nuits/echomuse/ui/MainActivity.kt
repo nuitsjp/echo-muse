@@ -317,6 +317,7 @@ class MainActivity : Activity() {
     private lateinit var chatButton: TextView
     private lateinit var chatLabel: TextView
     private var chatDialog: AlertDialog? = null
+    private lateinit var callLimitButton: TextView
     private lateinit var modeButtons: List<TextView>
     private lateinit var sensitivityRow: LinearLayout
     private lateinit var sensitivityValue: TextView
@@ -926,6 +927,7 @@ class MainActivity : Activity() {
                 if (EchoMuseRuntime.state.value.videoCallEnabled != (index == 1)) EchoMuseRuntime.toggleVideoCallMode()
             }
         }
+        callLimitButton = modes.option("") { showCallLimit() }
         val wake = group(R.string.settings_group_wake, R.drawable.ic_wave, 208)
         wakeSwitch = android.widget.Switch(context).apply {
             contentDescription = getString(R.string.cd_wake_listening)
@@ -1139,12 +1141,52 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun AlertDialog.Builder.showChatDialog() {
-        chatDialog = show().apply {
+    private fun AlertDialog.Builder.showChatDialog(): AlertDialog =
+        show().apply {
+            chatDialog = this
             getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(mint)
             getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(Color.WHITE)
             getButton(AlertDialog.BUTTON_NEUTRAL).setTextColor(mint)
             setOnDismissListener { if (chatDialog === it) chatDialog = null }
+        }
+
+    private fun showCallLimit() {
+        val input = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setSingleLine()
+            setText(EchoMuseRuntime.state.value.callLimitMinutes.toString())
+            setSelectAllOnFocus(true)
+        }
+        val presets = LinearLayout(this)
+        for (minutes in listOf(5, 10, 15, 30, 60)) {
+            val button = label(getString(R.string.call_minutes, minutes), 18, true).apply {
+                background = settingsButtonBackground()
+                setOnClickListener {
+                    input.setText(minutes.toString())
+                    input.selectAll()
+                }
+            }
+            presets.addView(button, LinearLayout.LayoutParams(0, 48, 1f).apply { marginEnd = 6 })
+        }
+        val dialog = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle(R.string.call_limit_title)
+            .setView(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(24, 8, 24, 0)
+                addView(presets, MATCH_PARENT, WRAP_CONTENT)
+                addView(input, MATCH_PARENT, WRAP_CONTENT)
+            })
+            .setNegativeButton(R.string.dialog_cancel, null)
+            .setPositiveButton(R.string.dialog_save, null)
+            .showChatDialog()
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val minutes = parseCallLimitMinutes(input.text.toString())
+            if (minutes == null) {
+                input.error = getString(R.string.call_limit_error)
+                return@setOnClickListener
+            }
+            EchoMuseRuntime.setCallLimitMinutes(minutes)
+            dialog.dismiss()
         }
     }
 
@@ -1572,6 +1614,7 @@ class MainActivity : Activity() {
         sensitivityRow.alpha = if (st.wakeWordEnabled) 1f else 0.45f
         sensitivityValue.text = presets[st.wakeThreshold]?.let { getString(it) }
             ?: getString(R.string.settings_sensitivity_custom, formatThreshold(st.wakeThreshold))
+        callLimitButton.text = getString(R.string.call_limit_value, st.callLimitMinutes)
         modeButtons.forEachIndexed { i, button -> button.selectOption((i == 1) == st.videoCallEnabled) }
         tokenStatus.text = if (st.hasSdkToken) getString(R.string.settings_token_registered) else getString(R.string.settings_token_unregistered)
         pairStatus.text = st.bleName + " • " + if (st.isPaired) st.linkStatusText else getString(R.string.settings_pair_disconnected)
@@ -1705,3 +1748,6 @@ class MainActivity : Activity() {
     private fun dp(v: Int): Int =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics).toInt()
 }
+
+internal fun parseCallLimitMinutes(text: String): Int? =
+    text.toIntOrNull()?.takeIf { it in 1..60 }

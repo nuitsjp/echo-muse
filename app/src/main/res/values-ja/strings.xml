@@ -104,6 +104,10 @@
 
     <string name="settings_title">設定</string>
     <string name="settings_row_chat">会話先</string>
+    <string name="call_limit_value">上限 %1$d分</string>
+    <string name="call_minutes">%1$d分</string>
+    <string name="call_limit_title">通話時間の上限（1〜60分）</string>
+    <string name="call_limit_error">1〜60の整数を入力してください</string>
     <string name="settings_row_call_mode">通話モード</string>
     <string name="settings_mode_voice">音声</string>
     <string name="settings_mode_video">映像</string>

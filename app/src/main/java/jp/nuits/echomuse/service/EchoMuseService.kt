@@ -90,9 +90,7 @@ import java.util.concurrent.atomic.AtomicReference
 @SuppressLint("StaticFieldLeak")
 object EchoMuseRuntime {
     private const val TAG = "EchoMuse"
-    private const val CALL_OVERALL_TIMEOUT_SEC = 300.0
     private const val CALL_OVERALL_GRACE_SEC = DEFAULT_OVERALL_GRACE_SEC
-    private val CALL_WAKELOCK_MS = ((CALL_OVERALL_TIMEOUT_SEC + CALL_OVERALL_GRACE_SEC + 10.0) * 1000).toLong()
     private val runtimeExceptionHandler = CoroutineExceptionHandler { _, throwable ->
         Log.e(TAG, "Unhandled background coroutine exception", throwable)
     }
@@ -325,7 +323,9 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                 val threshold = prefs.getInt("threshold", WakeTest.DEFAULT)
                     .coerceIn(WakeTest.MIN_THRESHOLD, WakeTest.MAX_THRESHOLD)
                 val wakeEnabled = prefs.getBoolean("enabled", true)
-                _state.update { it.copy(wakeThreshold = threshold, wakeWordEnabled = wakeEnabled) }
+                val minutes = ctx.getSharedPreferences("call", Context.MODE_PRIVATE)
+                    .getInt("limitMinutes", _state.value.callLimitMinutes)
+                _state.update { it.copy(wakeThreshold = threshold, wakeWordEnabled = wakeEnabled, callLimitMinutes = minutes) }
                 val dir = File(ctx.filesDir, "musegadget")
                 storeDir = dir
                 store = GadgetStateStore(dir)
@@ -352,6 +352,12 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         if (surface != null) {
             (currentCall as? RealtimeVideoCall)?.requestKeyframe()
         }
+    }
+
+    fun setCallLimitMinutes(minutes: Int) {
+        appContext?.getSharedPreferences("call", Context.MODE_PRIVATE)
+            ?.edit()?.putInt("limitMinutes", minutes)?.apply()
+        _state.update { it.copy(callLimitMinutes = minutes) }
     }
 
     fun toggleVideoCallMode() {
@@ -855,10 +861,12 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
             } else s
         }
 
+        val timeoutSec = _state.value.callLimitMinutes * 60.0
+        val wakeLockMs = ((timeoutSec + CALL_OVERALL_GRACE_SEC + 10.0) * 1000).toLong()
         val launchedJob = scope.launch {
             val pm = appContext?.getSystemService(Context.POWER_SERVICE) as? PowerManager
             val wl = pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "echomuse:voicecall")?.apply {
-                acquire(CALL_WAKELOCK_MS)
+                acquire(wakeLockMs)
             }
             @Suppress("DEPRECATION")
             val screenWl = pm?.newWakeLock(
@@ -867,7 +875,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                     PowerManager.ON_AFTER_RELEASE,
                 "echomuse:callscreen",
             )?.apply {
-                acquire(CALL_WAKELOCK_MS)
+                acquire(wakeLockMs)
             }
             var track: AndroidPcm24kTrack? = null
             var voiceLinkStop: CompletableDeferred<Unit>? = null
@@ -1052,7 +1060,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                             threadId = destination,
                             halfDuplex = true,
                             silenceTimer = silenceTimer,
-                            overallTimeoutSec = CALL_OVERALL_TIMEOUT_SEC,
+                            overallTimeoutSec = timeoutSec,
                             overallGraceSec = CALL_OVERALL_GRACE_SEC,
                             onRemoteCleanupFailed = cleanupFailure(session),
                             onEvent = events::onVideo,
@@ -1066,7 +1074,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                             halfDuplex = true,
                             holdMicDuringReplyTurn = true,
                             silenceTimer = silenceTimer,
-                            overallTimeoutSec = CALL_OVERALL_TIMEOUT_SEC,
+                            overallTimeoutSec = timeoutSec,
                             overallGraceSec = CALL_OVERALL_GRACE_SEC,
                             onRemoteCleanupFailed = cleanupFailure(session),
                             onEvent = events::onVoice,

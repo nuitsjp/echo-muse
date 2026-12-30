@@ -105,6 +105,10 @@
 
     <string name="settings_title">Settings</string>
     <string name="settings_row_chat">Chat destination</string>
+    <string name="call_limit_value">Limit %1$d min</string>
+    <string name="call_minutes">%1$d min</string>
+    <string name="call_limit_title">Call time limit (1–60 minutes)</string>
+    <string name="call_limit_error">Enter a whole number from 1 to 60</string>
     <string name="settings_row_call_mode">Call mode</string>
     <string name="settings_mode_voice">Voice</string>
     <string name="settings_mode_video">Video</string>
