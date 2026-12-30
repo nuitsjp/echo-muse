@@ -37,13 +37,13 @@ class WakeMeasurementTest {
         EchoMuseRuntime.attachStoreForTest(null, initialState = ready)
         try {
             assertTrue(EchoMuseRuntime.beginWakeTuning())
-            EchoMuseRuntime.startWakeTest(10)
+            EchoMuseRuntime.startWakeTest(45)
             assertTrue(EchoMuseRuntime.state.value.wakeTest!!.running)
             EchoMuseRuntime.endWakeTuning()
             assertEquals(ready, EchoMuseRuntime.state.value)
             assertTrue(EchoMuseRuntime.beginWakeTuning())
-            EchoMuseRuntime.endWakeTuning(11)
-            assertEquals(ready.copy(wakeThreshold = 11), EchoMuseRuntime.state.value)
+            EchoMuseRuntime.endWakeTuning(65)
+            assertEquals(ready.copy(wakeThreshold = 65), EchoMuseRuntime.state.value)
             EchoMuseRuntime.setWakeWordEnabled(false)
             assertFalse(EchoMuseRuntime.beginWakeTuning())
         } finally {
@@ -59,27 +59,54 @@ class WakeMeasurementTest {
         assertEquals(SettleStep.READY, test.step(null))
     }
 
-    @Test fun thresholdRangeSupportsUpToPointFiveZeroAndClampsOutOfRangeInputs() {
-        assertEquals(50, WakeTest.MAX_THRESHOLD)
+    @Test fun thresholdRangeSupportsKoyoriScaleAndClampsOutOfRangeInputs() {
+        assertEquals(95, WakeTest.MAX_THRESHOLD)
         val ready = EchoMuseUiState(isPaired = true, hasSdkToken = true)
         EchoMuseRuntime.attachStoreForTest(null, initialState = ready)
         try {
             assertTrue(EchoMuseRuntime.beginWakeTuning())
-            EchoMuseRuntime.startWakeTest(50)
-            assertEquals(50, EchoMuseRuntime.state.value.wakeTest!!.threshold)
-            EchoMuseRuntime.endWakeTuning(50)
-            assertEquals(50, EchoMuseRuntime.state.value.wakeThreshold)
+            EchoMuseRuntime.startWakeTest(95)
+            assertEquals(95, EchoMuseRuntime.state.value.wakeTest!!.threshold)
+            EchoMuseRuntime.endWakeTuning(95)
+            assertEquals(95, EchoMuseRuntime.state.value.wakeThreshold)
 
             assertTrue(EchoMuseRuntime.beginWakeTuning())
+            EchoMuseRuntime.startWakeTest(99)
             EchoMuseRuntime.endWakeTuning(99)
             assertEquals(WakeTest.MAX_THRESHOLD, EchoMuseRuntime.state.value.wakeThreshold)
 
             assertTrue(EchoMuseRuntime.beginWakeTuning())
-            EchoMuseRuntime.endWakeTuning(1)
+            EchoMuseRuntime.endWakeTuning(10)
             assertEquals(WakeTest.MIN_THRESHOLD, EchoMuseRuntime.state.value.wakeThreshold)
         } finally {
             EchoMuseRuntime.attachStoreForTest(null, initialState = EchoMuseUiState())
         }
+    }
+
+    @Test fun finalFrameFlushCapturesTrailingSpeechAndRecognizedKana() {
+        val test = WakeMeasurement(WakeTest(WakeTest.DEFAULT))
+        var completed: WakeTest? = null
+        val prepared = WakeMeasurement.PREPARE_FRAMES
+        var flushes = 0
+        for (frame in 0 until prepared + 75) {
+            completed = stepWakeTestFrame(
+                test = test,
+                captureEndElapsedMs = 1_000L + frame * 40L,
+                resetWindow = {},
+                feedAndMeasure = { false to 0f },
+                takePeakScore = { 0.88f },
+                flushFinalFrame = {
+                    flushes++
+                    true to 0.88f
+                },
+                takeRecognizedKana = { if (flushes > 0) "ねえみゅうず" else "" },
+            )
+        }
+        assertEquals(1, flushes)
+        assertNotNull(completed)
+        assertTrue(completed!!.detected)
+        assertEquals(0.88f, completed.peakMean, 0f)
+        assertEquals("ねえみゅうず", completed.recognizedKana)
     }
 
     @Test fun preparingScoresAreDroppedAndTheThreeSecondsStartAfterTheWindowReset() {
@@ -95,15 +122,15 @@ class WakeMeasurementTest {
                 resetWindow = { calls += "window@$frame:$it" },
                 onPrepared = { calls += "speak@$frame" },
                 // A call heard while preparing must not count; the one at frame 40 must.
-                feedAndMeasure = { (frame == 5 || frame == 40) to if (frame == 5) 0.9f else if (frame == 40) 0.25f else 0.04f },
-                takePeakScore = { 0.48f },
+                feedAndMeasure = { (frame == 5 || frame == 40) to if (frame == 5) 0.9f else if (frame == 40) 0.75f else 0.04f },
+                takePeakScore = { 0.82f },
             )
         }
-        assertEquals(listOf("window@${prepared - 1}:0.22", "speak@${prepared - 1}"), calls)
+        assertEquals(listOf("window@${prepared - 1}:0.74", "speak@${prepared - 1}"), calls)
         assertTrue(completed!!.detected)
         assertEquals(75, completed.means.size)
-        assertEquals(0.25f, completed.peakMean, 0f)
-        assertEquals(0.48f, completed.peakScore, 0f)
+        assertEquals(0.75f, completed.peakMean, 0f)
+        assertEquals(0.82f, completed.peakScore, 0f)
     }
 
     @Test fun wakeTestTransitionsFromSettlingToReady() {

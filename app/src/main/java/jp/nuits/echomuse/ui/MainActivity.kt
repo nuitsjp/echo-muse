@@ -1048,8 +1048,10 @@ class MainActivity : Activity() {
             results.place(thresholdTitle, 222, 10, 210, 40)
             results.place(threshold, 434, 10, 82, 40)
             results.place(chart, 20, 55, 492, 129)
-            results.place(caption().apply { text = getString(R.string.tune_mean) }, 20, 189, 280, 36)
-            results.place(raw, 300, 189, 212, 36)
+            results.place(caption().apply { text = getString(R.string.tune_mean) }, 20, 189, 232, 36)
+            raw.maxLines = 1
+            raw.ellipsize = TextUtils.TruncateAt.END
+            results.place(raw, 256, 189, 256, 36)
 
             val adjustment = settingsPanel()
             place(adjustment, 20, 324, 920, 136)
@@ -1119,7 +1121,7 @@ class MainActivity : Activity() {
             })
             val testedThreshold = result?.threshold ?: draft
             score.text = result?.let { String.format(Locale.ROOT, "%.4f", it.peakMean) } ?: "—"
-            raw.text = getString(R.string.tune_raw, result?.let { String.format(Locale.ROOT, "%.3f", it.peakScore) } ?: "—")
+            raw.text = getString(R.string.tune_raw, result?.recognizedKana?.ifEmpty { "—" } ?: "—")
             thresholdTitle.setText(if (changed) R.string.tune_previous else R.string.tune_threshold)
             threshold.text = formatThreshold(testedThreshold)
             chart.show(result?.means.orEmpty(), testedThreshold)

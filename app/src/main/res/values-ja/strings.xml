@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="notif_channel_name">Echo Muse 常駐サービス</string>
-    <string name="notif_channel_desc">Hey Muse ウェイクワード待受と Muse 接続を維持します</string>
+    <string name="notif_channel_desc">「ねぇみゅーず」ウェイクワード待受と Muse 接続を維持します</string>
     <string name="notif_content_text">Muse スマートディスプレイ待受中</string>
 
     <string name="chat_side_label">サイドチャット</string>
@@ -71,7 +71,7 @@
     <string name="cd_talk_with_muse">Muse と話す</string>
     <string name="cd_back_to_standby">待機へ戻る</string>
     <string name="cd_close">閉じる</string>
-    <string name="cd_wake_listening">Hey Muse の音声待受</string>
+    <string name="cd_wake_listening">「ねぇみゅーず」の音声待受</string>
     <string name="cd_mic_off">マイクOFF</string>
     <string name="cd_mic_on">マイクON</string>
 
@@ -110,16 +110,16 @@
     <string name="settings_row_wake">声で呼び出す</string>
     <string name="settings_row_sensitivity">感度の調整</string>
     <string name="settings_group_chat">会話</string>
-    <string name="settings_group_wake">Hey Muse</string>
+    <string name="settings_group_wake">ねぇみゅーず</string>
     <string name="settings_group_link">接続</string>
     <string name="settings_sensitivity_custom">カスタム %1$s</string>
-    <string name="tune_title">Hey Muse の感度調整</string>
+    <string name="tune_title">「ねぇみゅーず」の感度調整</string>
     <string name="tune_back">保存せず設定に戻る</string>
     <string name="tune_save">保存</string>
     <string name="tune_ready">声で試してみましょう</string>
     <string name="tune_preparing">準備中…</string>
     <string name="tune_preparing_hint">準備中は話さずにお待ちください。</string>
-    <string name="tune_speak">「Hey Muse」と発声</string>
+    <string name="tune_speak">「ねぇみゅーず」と発声</string>
     <string name="tune_hit">検知しました</string>
     <string name="tune_miss">検知できませんでした</string>
     <string name="tune_failed">テストを中断しました</string>
@@ -133,8 +133,8 @@
     <string name="tune_score">判定スコア</string>
     <string name="tune_threshold">検知ライン</string>
     <string name="tune_previous">前回の検知ライン</string>
-    <string name="tune_mean">判定スコアは5回平均の最大値</string>
-    <string name="tune_raw">瞬間ピーク %1$s</string>
+    <string name="tune_mean">判定スコアは発話のかな類似度</string>
+    <string name="tune_raw">認識: %1$s</string>
     <string name="tune_sensitivity">感度</string>
     <string name="tune_decrease">検知ラインを下げて感度を上げる</string>
     <string name="tune_increase">検知ラインを上げて感度を下げる</string>
@@ -193,5 +193,5 @@
     <string name="setup_step3_status">ノードID: %1$s\n状態: %2$s</string>
     <string name="setup_step3_start">スマートディスプレイを開始 ▶</string>
     <string name="setup_step3_help_title">使い方</string>
-    <string name="setup_step3_help_body">・「Hey Muse」と話しかけるか、待機画面の「タップして話す」を押すとリアルタイム音声対話が始まります。\n・「さようなら」と言うか右下の「終了」を押すと待機時計に戻ります。</string>
+    <string name="setup_step3_help_body">・「ねぇみゅーず」と話しかけるか、待機画面の「タップして話す」を押すとリアルタイム音声対話が始まります。\n・「さようなら」と言うか右下の「終了」を押すと待機時計に戻ります。</string>
 </resources>

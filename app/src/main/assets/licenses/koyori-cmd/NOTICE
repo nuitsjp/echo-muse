@@ -1,0 +1,17 @@
+Koyori-CMD
+Copyright 2026 yossy79
+
+The source code and bundled acoustic model are provided under the
+Apache License, Version 2.0.
+
+The acoustic model was trained on Japanese speech from ReazonSpeech
+by Reazon Human Interaction Laboratory.
+https://huggingface.co/datasets/reazon-research/reazonspeech
+
+The dataset is not included. Its own terms apply to the underlying data,
+including the usage condition concerning Article 30-4 of the Japanese
+Copyright Act and the Community Data License Agreement – Sharing 1.0.
+https://cdla.dev/sharing-1-0/
+
+KoyoriNano and M5Atomic-EchoBase are optional external dependencies
+of the OfflineRobot example and retain their respective licenses.

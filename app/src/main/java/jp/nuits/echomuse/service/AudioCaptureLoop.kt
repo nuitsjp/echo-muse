@@ -10,11 +10,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import jp.nuits.echomuse.wakeword.KoyoriWakeWordDetector
 import jp.nuits.muse.audio.AndroidMic24kCapture
 import jp.nuits.muse.protocol.RealtimeVoiceCall
 import jp.nuits.muse.wakeword.PreRollFrameBuffer
 import jp.nuits.muse.wakeword.WakeWordBacklogException
-import jp.nuits.muse.wakeword.WakeWordDetector
 import java.util.concurrent.atomic.AtomicLong
 
 /** Each detector reset also invalidates any detection still waiting to start a call. */
@@ -70,6 +70,8 @@ internal fun stepWakeTestFrame(
     onPrepared: () -> Unit = {},
     feedAndMeasure: () -> Pair<Boolean, Float>,
     takePeakScore: () -> Float,
+    flushFinalFrame: () -> Pair<Boolean, Float> = { false to 0f },
+    takeRecognizedKana: () -> String = { "" },
 ): WakeTest? {
     val threshold = test.request.threshold / 100f
     when (test.step(captureEndElapsedMs, frameDurationMs)) {
@@ -81,8 +83,12 @@ internal fun stepWakeTestFrame(
             onPrepared()
         }
         SettleStep.READY -> {
-            val (hit, peakWindowMean) = feedAndMeasure()
-            if (test.append(peakWindowMean, hit)) return test.result(takePeakScore())
+            val (frameHit, frameMean) = feedAndMeasure()
+            val (flushHit, flushMean) = if (test.isFinalFrame) flushFinalFrame() else (false to 0f)
+            val hit = frameHit || flushHit
+            val peakWindowMean = maxOf(frameMean, flushMean)
+            val kana = takeRecognizedKana()
+            if (test.append(peakWindowMean, hit, kana)) return test.result(takePeakScore())
         }
     }
     return null
@@ -116,9 +122,9 @@ internal class AudioCaptureLoop(
                     continue
                 }
                 var record: AndroidMic24kCapture? = null
-                var detector: WakeWordDetector? = null
+                var detector: KoyoriWakeWordDetector? = null
                 try {
-                    detector = WakeWordDetector()
+                    detector = KoyoriWakeWordDetector()
                     record = AndroidMic24kCapture()
                     activeRecord = record
 
@@ -233,6 +239,11 @@ internal class AudioCaptureLoop(
                                         hit to detector.takePeakWindowMean()
                                     },
                                     takePeakScore = detector::takePeakScore,
+                                    flushFinalFrame = {
+                                        val hit = detector.flush()
+                                        hit to detector.takePeakWindowMean()
+                                    },
+                                    takeRecognizedKana = detector::takeLastKana,
                                 )
                                 if (completed != null) {
                                     _state.update { it.finishWakeTest(test.request, completed) }

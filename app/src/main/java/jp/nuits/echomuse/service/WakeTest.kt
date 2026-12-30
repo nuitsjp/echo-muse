@@ -9,16 +9,18 @@ data class WakeTest(
     val detected: Boolean = false,
     val peakScore: Float = 0f,
     val peakMean: Float = 0f,
+    val recognizedKana: String = "",
     val means: List<Float> = emptyList(),
     val failed: Boolean = false,
     val startedAtElapsedMs: Long = 0L,
 ) {
     companion object {
-        const val LOW = 26
-        const val DEFAULT = 22
-        const val HIGH = 13
-        const val MIN_THRESHOLD = 10
-        const val MAX_THRESHOLD = 50
+        const val LOW = 82
+        const val DEFAULT = 74
+        const val HIGH = 66
+        const val MIN_THRESHOLD = 45
+        const val MAX_THRESHOLD = 95
+        const val PREFS_THRESHOLD_KEY = "koyori_threshold"
     }
 }
 
@@ -47,7 +49,11 @@ internal class WakeMeasurement(val request: WakeTest) {
 
     private val means = mutableListOf<Float>()
     private var detected = false
+    private var recognizedKana = ""
     private var preparedFrames = 0
+
+    val isFinalFrame: Boolean
+        get() = (means.size + 1) * RealtimeVoiceCall.FRAME_SAMPLES >= 3 * RealtimeVoiceCall.SAMPLE_RATE
 
     /**
      * [captureEndElapsedMs] is when the frame was recorded, not when it was read, so a late
@@ -61,15 +67,16 @@ internal class WakeMeasurement(val request: WakeTest) {
         return if (++preparedFrames == PREPARE_FRAMES) SettleStep.PREPARED else SettleStep.PREPARING
     }
 
-    fun append(mean: Float, woke: Boolean): Boolean {
+    fun append(mean: Float, woke: Boolean, kana: String = ""): Boolean {
         means.add(mean)
         detected = detected || woke
+        if (kana.isNotEmpty()) recognizedKana = kana
         return means.size * RealtimeVoiceCall.FRAME_SAMPLES >= 3 * RealtimeVoiceCall.SAMPLE_RATE
     }
 
     fun result(peakScore: Float) = request.copy(
         running = false, detected = detected, peakScore = peakScore,
-        peakMean = means.max(), means = means.toList(),
+        peakMean = means.max(), recognizedKana = recognizedKana, means = means.toList(),
     )
 }
 
