@@ -204,4 +204,115 @@ class DeviceControlsTest {
             EchoMuseRuntime.soundPlayerFactory = ::AndroidSoundPlayer
         }
     }
+
+    @Test fun callInputDrainsAndSilencesMicDuringSoundPlaybackAndEchoTail() {
+        val buffer = jp.nuits.muse.wakeword.PreRollFrameBuffer()
+        buffer.startCapture(includePreRoll = false)
+        var muted = true
+        val input = CallInput(buffer, muteInput = { muted }, active = { true })
+
+        buffer.pushFrame(byteArrayOf(12, 34, 56, 78), nowElapsedMs = 100L)
+        val silenced = runBlocking { requireNotNull(input.nextFrame()) }
+        assertEquals(4, silenced.size)
+        assertTrue(silenced.all { it == 0.toByte() })
+
+        val fakePlayer = object : jp.nuits.muse.audio.SoundPlayer {
+            var current = jp.nuits.muse.audio.SoundPlayer.State.BUSY
+            override val state get() = current
+            override val interruptions = 0L
+            override suspend fun play(mp3: ByteArray, limitMs: Int, beforeStart: () -> Unit) = 0
+        }
+        assertTrue(EchoMuseRuntime.shouldMuteCallMicForSound(nowElapsedMs = 1_000L, player = fakePlayer))
+        fakePlayer.current = jp.nuits.muse.audio.SoundPlayer.State.IDLE
+        assertTrue(EchoMuseRuntime.shouldMuteCallMicForSound(nowElapsedMs = 1_219L, player = fakePlayer))
+        assertFalse(EchoMuseRuntime.shouldMuteCallMicForSound(nowElapsedMs = 1_220L, player = fakePlayer))
+
+        muted = false
+        buffer.pushFrame(byteArrayOf(12, 34, 56, 78), nowElapsedMs = 200L)
+        val live = runBlocking { requireNotNull(input.nextFrame()) }
+        assertTrue(live.contentEquals(byteArrayOf(12, 34, 56, 78)))
+        EchoMuseRuntime.closeSoundPlayer(clearEchoTail = true)
+    }
+
+    @Test fun callInputForwardsDeviceAndBacklogInputLatencyAndPerFrameAutoGainScale() {
+        val buffer = jp.nuits.muse.wakeword.PreRollFrameBuffer()
+        buffer.startCapture(includePreRoll = false)
+        var hwLatency = 120L
+        val input = CallInput(
+            buffer = buffer,
+            deviceLatencyMs = { hwLatency },
+            active = { true },
+        )
+        assertEquals(120L, input.inputLatencyMs)
+        assertEquals(1.0, input.autoGainScale, 0.0)
+        // Two 40ms ambient frames queued at ~4.06x gain, followed by a sudden loud frame at 1.0x gain:
+        // polling must replay each frame's own capture-time autoGainScale rather than the latest live gain.
+        buffer.pushFrame(ByteArray(1920), nowElapsedMs = 10L, autoGainScale = 4.066)
+        buffer.pushFrame(ByteArray(1920), nowElapsedMs = 50L, autoGainScale = 4.064)
+        buffer.pushFrame(ByteArray(1920), nowElapsedMs = 90L, autoGainScale = 1.0)
+        assertEquals(240L, input.inputLatencyMs)
+        runBlocking { input.nextFrame() }
+        assertEquals(4.066, input.autoGainScale, 0.0)
+        assertEquals(200L, input.inputLatencyMs)
+        runBlocking { input.nextFrame() }
+        assertEquals(4.064, input.autoGainScale, 0.0)
+        assertEquals(160L, input.inputLatencyMs)
+        runBlocking { input.nextFrame() }
+        assertEquals(1.0, input.autoGainScale, 0.0)
+        hwLatency = 9_999L
+        assertEquals(2_000L, input.inputLatencyMs)
+    }
+
+    @Test fun wakeDetectorResetsWhenResumingAfterDetectionPause() {
+        // Initial start -> cold reset
+        assertEquals(
+            WakeResetAction.COLD,
+            wakeDetectorResetAction(wasFeeding = false, willFeed = true, detectorGeneration = -1L, currentGeneration = 0L, previousRequest = null, currentRequest = null),
+        )
+        // Continuous detection without generation change -> do not reset
+        assertEquals(
+            WakeResetAction.NONE,
+            wakeDetectorResetAction(wasFeeding = true, willFeed = true, detectorGeneration = 0L, currentGeneration = 0L, previousRequest = null, currentRequest = null),
+        )
+        // Entering pause or idle sensitivity tuning screen -> inference stops, no reset while idle
+        assertEquals(
+            WakeResetAction.NONE,
+            wakeDetectorResetAction(wasFeeding = true, willFeed = false, detectorGeneration = 0L, currentGeneration = 1L, previousRequest = null, currentRequest = null, wasTuning = false, isTuning = true),
+        )
+        // Resuming from pause with the same generation -> must cold-reset stale stream
+        assertEquals(
+            WakeResetAction.COLD,
+            wakeDetectorResetAction(wasFeeding = false, willFeed = true, detectorGeneration = 0L, currentGeneration = 0L, previousRequest = null, currentRequest = null),
+        )
+        // Starting or retrying a sensitivity test performs a single COLD reset
+        val req1 = WakeTest(22)
+        val req2 = WakeTest(35)
+        assertEquals(
+            WakeResetAction.COLD,
+            wakeDetectorResetAction(wasFeeding = false, willFeed = true, detectorGeneration = 0L, currentGeneration = 0L, previousRequest = null, currentRequest = req1, wasTuning = true, isTuning = true),
+        )
+        assertEquals(
+            WakeResetAction.COLD,
+            wakeDetectorResetAction(wasFeeding = true, willFeed = true, detectorGeneration = 0L, currentGeneration = 0L, previousRequest = req1, currentRequest = req2, wasTuning = true, isTuning = true),
+        )
+        // Exiting tuning mid-test or after idle tuning -> COLD reset clears model state before standby monitoring resumes
+        assertEquals(
+            WakeResetAction.COLD,
+            wakeDetectorResetAction(wasFeeding = true, willFeed = true, detectorGeneration = 0L, currentGeneration = 1L, previousRequest = req1, currentRequest = null, wasTuning = true, isTuning = false),
+        )
+        assertEquals(
+            WakeResetAction.COLD,
+            wakeDetectorResetAction(wasFeeding = false, willFeed = true, detectorGeneration = 0L, currentGeneration = 1L, previousRequest = null, currentRequest = null, wasTuning = true, isTuning = false),
+        )
+        // Generation bump during continuous standby -> warm window reset keeps ambient estimate
+        assertEquals(
+            WakeResetAction.WARM_WINDOW,
+            wakeDetectorResetAction(wasFeeding = true, willFeed = true, detectorGeneration = 0L, currentGeneration = 1L, previousRequest = null, currentRequest = null),
+        )
+    }
+
+    @Test fun wakeTriggeredCallsUseShorterInitialSilenceTimeoutThanManualCalls() {
+        assertEquals(5_000L, EchoMuseRuntime.callSilenceConfigFor(wakeGeneration = 1L).initialTimeoutMs)
+        assertEquals(7_000L, EchoMuseRuntime.callSilenceConfigFor(wakeGeneration = null).initialTimeoutMs)
+    }
 }

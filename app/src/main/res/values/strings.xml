@@ -98,6 +98,7 @@
     <string name="call_phase_waking">Starting up (usually 5–15s)</string>
     <string name="call_phase_countdown">Ending in %1$ds — speak to continue</string>
     <string name="call_phase_listening">Listening</string>
+    <string name="call_phase_sound_playing">Playing sound</string>
     <string name="call_phase_thinking">Thinking</string>
     <string name="call_phase_speaking">%1$s is speaking</string>
     <string name="call_prompt_speak">Go ahead, I\'m listening.</string>
@@ -117,6 +118,8 @@
     <string name="tune_back">Return to settings without saving</string>
     <string name="tune_save">Save</string>
     <string name="tune_ready">Try your voice</string>
+    <string name="tune_preparing">Get ready…</string>
+    <string name="tune_preparing_hint">Stay quiet until prompted.</string>
     <string name="tune_speak">Say \"Hey Muse\"</string>
     <string name="tune_hit">Detected</string>
     <string name="tune_miss">Not detected</string>

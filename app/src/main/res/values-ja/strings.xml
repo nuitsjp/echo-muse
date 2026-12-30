@@ -97,6 +97,7 @@
     <string name="call_phase_waking">起動しています（通常5〜15秒）</string>
     <string name="call_phase_countdown">あと%1$d秒で終了　話すと続きます</string>
     <string name="call_phase_listening">聞いています</string>
+    <string name="call_phase_sound_playing">効果音を再生中</string>
     <string name="call_phase_thinking">考えています</string>
     <string name="call_phase_speaking">%1$s が話しています</string>
     <string name="call_prompt_speak">どうぞ、お話しください。</string>
@@ -116,6 +117,8 @@
     <string name="tune_back">保存せず設定に戻る</string>
     <string name="tune_save">保存</string>
     <string name="tune_ready">声で試してみましょう</string>
+    <string name="tune_preparing">準備中…</string>
+    <string name="tune_preparing_hint">準備中は話さずにお待ちください。</string>
     <string name="tune_speak">「Hey Muse」と発声</string>
     <string name="tune_hit">検知しました</string>
     <string name="tune_miss">検知できませんでした</string>

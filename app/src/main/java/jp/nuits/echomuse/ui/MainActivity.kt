@@ -1087,12 +1087,14 @@ class MainActivity : Activity() {
             }
             val trial = st.wakeTest
             val running = trial?.running == true
+            val settling = running && st.wakeTestSettling
             val failed = trial?.failed == true
             val result = trial?.takeUnless { running || failed }
             val changed = result != null && result.threshold != draft
             val color = if (failed || result?.detected == false) amber else mint
             status.setTextColor(color)
             status.setText(when {
+                settling -> R.string.tune_preparing
                 running -> R.string.tune_speak
                 failed -> R.string.tune_failed
                 result == null -> R.string.tune_ready
@@ -1105,6 +1107,7 @@ class MainActivity : Activity() {
                 else -> R.drawable.ic_mic
             }, 32, color)
             hint.setText(when {
+                settling -> R.string.tune_preparing_hint
                 failed -> R.string.tune_failed_hint
                 changed -> R.string.tune_changed
                 else -> R.string.tune_hint
@@ -1304,6 +1307,7 @@ class MainActivity : Activity() {
         val sig = when {
             st.callPhase == CallPhase.CONNECTING || st.callPhase == CallPhase.WAKING_VM ->
                 PerimeterFrameView.SignalMode.CONNECTING
+            st.isSoundEffectPlayingInCall -> PerimeterFrameView.SignalMode.SPEAKING
             st.callPhase == CallPhase.LISTENING -> PerimeterFrameView.SignalMode.LISTENING
             st.callPhase == CallPhase.THINKING -> PerimeterFrameView.SignalMode.THINKING
             st.callPhase == CallPhase.SPEAKING -> PerimeterFrameView.SignalMode.SPEAKING
@@ -1416,12 +1420,17 @@ class MainActivity : Activity() {
             st.liveVideoActive -> getString(R.string.call_mode_video_live)
             else -> getString(R.string.call_mode_video)
         }
-        val countdown = st.callPhase == CallPhase.LISTENING && st.hangupSeconds > 0
+        val soundPlaying = st.isSoundEffectPlayingInCall
+        val countdown = st.callPhase == CallPhase.LISTENING && !soundPlaying && st.hangupSeconds > 0
         callHeaderText.setTextColor(if (countdown) 0xFFFFD38A.toInt() else mint)
         callHeaderText.text = when (st.callPhase) {
             CallPhase.CONNECTING -> getString(R.string.call_phase_connecting)
             CallPhase.WAKING_VM -> getString(R.string.call_phase_waking)
-            CallPhase.LISTENING -> if (countdown) getString(R.string.call_phase_countdown, st.hangupSeconds) else getString(R.string.call_phase_listening)
+            CallPhase.LISTENING -> when {
+                soundPlaying -> getString(R.string.call_phase_sound_playing)
+                countdown -> getString(R.string.call_phase_countdown, st.hangupSeconds)
+                else -> getString(R.string.call_phase_listening)
+            }
             CallPhase.THINKING -> getString(R.string.call_phase_thinking)
             CallPhase.SPEAKING -> getString(R.string.call_phase_speaking, st.museName)
             CallPhase.IDLE -> ""
@@ -1450,7 +1459,7 @@ class MainActivity : Activity() {
         stageVisualizer.visibility = if (visualize) View.VISIBLE else View.GONE
         if (visualize) stageVisualizer.updateState(st.callPhase, st.micRms)
         val transcript = st.transcriptText.ifBlank {
-            if (st.callPhase == CallPhase.LISTENING) getString(R.string.call_prompt_speak) else ""
+            if (st.shouldShowListeningPrompt) getString(R.string.call_prompt_speak) else ""
         }
         if (transcript != lastRenderedTranscript) {
             lastRenderedTranscript = transcript

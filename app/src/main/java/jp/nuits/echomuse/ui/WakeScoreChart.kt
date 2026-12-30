@@ -34,7 +34,7 @@ internal class WakeScoreChart(context: Context) : View(context) {
         val bottom = height - 5f
         val right = width - 5f
         val peak = scores.maxOrNull() ?: 0f
-        val scale = (bottom - top) / maxOf(0.30f, peak)
+        val scale = (bottom - top) / maxOf(0.30f, threshold + 0.04f, peak)
         fun y(value: Float) = bottom - scale * value
         fun x(index: Int) = 5f + index * (right - 5f) / (scores.size - 1).coerceAtLeast(1)
 

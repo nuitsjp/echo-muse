@@ -48,11 +48,13 @@ data class EchoMuseUiState(
     val wakeThreshold: Int = WakeTest.DEFAULT,
     val wakeTuning: Boolean = false,
     val wakeTest: WakeTest? = null,
+    val wakeTestSettling: Boolean = false,
     val wakeListeningActive: Boolean = false,
     val hardwareMicMuted: Boolean = false,
     val micRms: Int = 0,
     val lastWakeScore: Float = 0f,
     val callPhase: CallPhase = CallPhase.IDLE,
+    val soundEffectActive: Boolean = false,
     val transcriptText: String = "",
     val hangupSeconds: Int = 0,
     val pinnedNotice: String = "",
@@ -75,6 +77,12 @@ data class EchoMuseUiState(
         if (!suspended) return copy(suspendedVmId = null)
         return copy(suspendedVmId = vmId, errorSeverity = ErrorSeverity.NONE, errorMessage = "")
     }
+
+    val isSoundEffectPlayingInCall: Boolean
+        get() = callPhase == CallPhase.LISTENING && soundEffectActive
+
+    val shouldShowListeningPrompt: Boolean
+        get() = callPhase == CallPhase.LISTENING && !soundEffectActive && transcriptText.isBlank()
 
     val effectiveStage: ScreenStage
         get() = when {

@@ -51,4 +51,21 @@ class CallCoordinatorTest {
         assertFalse(target.usableBy("b", "one", 10L))
         assertFalse(target.usableBy("a", "one", 10L + 25 * 60_000L))
     }
+
+    @Test fun soundEffectDuringListeningCallSuppressesSpeakPromptUntilEchoTailClears() {
+        val listening = EchoMuseUiState(callPhase = CallPhase.LISTENING, soundEffectActive = false, transcriptText = "")
+        assertFalse(listening.isSoundEffectPlayingInCall)
+        assertTrue(listening.shouldShowListeningPrompt)
+
+        val playingSound = listening.copy(soundEffectActive = true)
+        assertTrue(playingSound.isSoundEffectPlayingInCall)
+        assertFalse(playingSound.shouldShowListeningPrompt)
+
+        val withCaption = listening.copy(transcriptText = "Hello")
+        assertFalse(withCaption.shouldShowListeningPrompt)
+
+        val resumed = playingSound.copy(soundEffectActive = false)
+        assertFalse(resumed.isSoundEffectPlayingInCall)
+        assertTrue(resumed.shouldShowListeningPrompt)
+    }
 }
