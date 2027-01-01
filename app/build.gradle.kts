@@ -15,6 +15,9 @@ check(appVersionCode >= 1) { "appVersionCode must be >= 1: $appVersion" }
 
 val museGadgetSdkVersion = "v0.5.1"
 val customWakeVersion = "v0.2.4"
+// Unreleased main commits pinned on JitPack until formal SemVer release tags are published.
+val museGadgetSdkArtifact = "e3c77e1cd8"
+val customWakeArtifact = "2533178f2f"
 val ortVersion = "1.24.3"
 
 // Fetch immutable openWakeWord ONNX feature-extraction models & ONNX Runtime notices at build time
@@ -104,14 +107,35 @@ android {
     }
 }
 
+tasks.matching { it.name == "testDebugUnitTest" }.configureEach {
+    dependsOn("mergeDebugAssets")
+}
+
+tasks.withType<Test>().configureEach {
+    dependsOn(prepareWakeAssets)
+    systemProperty(
+        "echomuse.mergedWakeAssetsDir",
+        layout.buildDirectory.dir("intermediates/assets/debug/mergeDebugAssets/wake").get().asFile.absolutePath,
+    )
+    systemProperty("echomuse.generatedWakeAssetsDir", wakeAssets.get().dir("wake").asFile.absolutePath)
+    for (prop in listOf("wake.captures.dir", "wake.analysis.out", "wake.analysis.thresholds")) {
+        System.getProperty(prop)?.let { systemProperty(prop, it) }
+    }
+    if (System.getProperty("wake.captures.dir") != null) {
+        testLogging { showStandardStreams = true }
+        outputs.upToDateWhen { false }
+    }
+}
+
 dependencies {
-    implementation("com.github.nuitsjp:echo-muse-custom-wake:$customWakeVersion")
+    implementation("com.github.nuitsjp:echo-muse-custom-wake:$customWakeArtifact")
     implementation("com.google.code.gson:gson:2.15.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
-    implementation("com.github.nuitsjp.muse-gadget-android:media-rtc:$museGadgetSdkVersion")
-    implementation("com.github.nuitsjp.muse-gadget-android:wakeword:$museGadgetSdkVersion")
+    implementation("com.github.nuitsjp.muse-gadget-android:media-rtc:$museGadgetSdkArtifact")
+    implementation("com.github.nuitsjp.muse-gadget-android:wakeword:$museGadgetSdkArtifact")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
+    testRuntimeOnly("com.microsoft.onnxruntime:onnxruntime:$ortVersion")
 }

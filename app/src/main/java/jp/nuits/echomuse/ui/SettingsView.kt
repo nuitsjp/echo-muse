@@ -579,7 +579,6 @@ internal class SettingsView(
                 else -> context.turnWords(next)
             }
             caption.setTextColor(next.textColor)
-            caption.textSize = 1f
             caption.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 20f)
             caption.fit(228)
         }
@@ -715,6 +714,7 @@ internal class SettingsView(
                     change {
                         engine.clearAllProfiles()
                         runtime.clearCustomTrainedSignature()
+                        runtime.clearWakeCaptures()
                     }
                 }
             }, 162, 52, 136, 58)
@@ -842,6 +842,7 @@ internal class SettingsView(
             change {
                 engine.resetUnreadableLibrary()
                 runtime.clearCustomTrainedSignature()
+                runtime.clearWakeCaptures()
             }
         }
 

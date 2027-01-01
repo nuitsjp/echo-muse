@@ -27,6 +27,7 @@ class WakeScoreChartView(context: Context) : View(context) {
     private var bucketFrames = 0
 
     private var threshold = 0.22f
+    private var thresholdReadout = ""
     private var isStandardMode = true
 
     private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -77,6 +78,7 @@ class WakeScoreChartView(context: Context) : View(context) {
 
     fun configure(cutoffPercent: Int, standardMode: Boolean) {
         threshold = (cutoffPercent / 100f).coerceIn(0.05f, 0.99f)
+        thresholdReadout = context.getString(R.string.cw_threshold_value, String.format(Locale.ROOT, "%.2f", threshold))
         isStandardMode = standardMode
         invalidate()
     }
@@ -196,7 +198,9 @@ class WakeScoreChartView(context: Context) : View(context) {
 
         // Dashed horizontal threshold line + inline numeric readout
         canvas.drawLine(padL, threshY, w - padR, threshY, dashPaint)
-        val readout = context.getString(R.string.cw_threshold_value, String.format(Locale.ROOT, "%.2f", threshold))
+        val readout = thresholdReadout.ifEmpty {
+            context.getString(R.string.cw_threshold_value, String.format(Locale.ROOT, "%.2f", threshold))
+        }
         val labelY = if (threshY - 8f >= 16f) threshY - 8f else threshY + 18f
         canvas.drawText(readout, w / 2f, labelY, labelPaint)
     }
