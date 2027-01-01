@@ -274,9 +274,16 @@ internal class Backdrop(context: Context) : View(context) {
     }
 
     companion object {
+        @Volatile
         private var cached: Bitmap? = null
 
+        /** Pre-builds the blurred backdrop bitmap off the UI thread so first-open has zero jank. */
+        fun warmUp(context: Context) {
+            picture(context.applicationContext)
+        }
+
         /** Shrinking and enlarging again blurs the picture without a blur pass on every frame. */
+        @Synchronized
         private fun picture(context: Context): Bitmap = cached ?: run {
             val source = BitmapFactory.decodeResource(context.resources, R.drawable.lake)
             val sharp = Bitmap.createScaledBitmap(source, 274, 137, true).copy(Bitmap.Config.ARGB_8888, true)

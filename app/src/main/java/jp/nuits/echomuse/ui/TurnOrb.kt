@@ -208,6 +208,7 @@ private class RingView(context: Context, private val showMark: Boolean) : View(c
 /** Microphone with moving bars = speak now, check = heard, exclamation mark = not heard. */
 internal class MarkPainter(private val context: Context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val iconCache = HashMap<Long, android.graphics.drawable.Drawable>()
 
     fun draw(canvas: Canvas, cx: Float, cy: Float, turn: Turn, small: Boolean = false) {
         val wide = turn.speakNow
@@ -242,9 +243,11 @@ internal class MarkPainter(private val context: Context) {
     }
 
     private fun icon(canvas: Canvas, id: Int, cx: Float, cy: Float, size: Int) {
+        val key = (id.toLong() shl 32) or (size.toLong() and 0xFFFFFFFFL)
+        val drawable = iconCache.getOrPut(key) { context.tinted(id, Tone.markInk, size) }
         canvas.save()
         canvas.translate(cx - size / 2f, cy - size / 2f)
-        context.tinted(id, Tone.markInk, size).draw(canvas)
+        drawable.draw(canvas)
         canvas.restore()
     }
 

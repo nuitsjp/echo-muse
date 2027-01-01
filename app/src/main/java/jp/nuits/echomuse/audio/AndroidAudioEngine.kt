@@ -4,8 +4,13 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
 import jp.nuits.muse.protocol.RealtimeVoiceCall
+import jp.nuits.muse.protocol.VoicePcmSink
+import java.io.Closeable
+import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import kotlin.math.PI
 import kotlin.math.cos
@@ -58,9 +63,17 @@ object EarconPlayer {
         )
     }
 
-    fun playWakeChime() = playPcmAsync(wakeChimePcm)
-    fun playTurnChime() = playPcmAsync(turnChimePcm)
-    fun playEndChime() = playPcmAsync(endChimePcm)
+    fun warmUp() {
+        executor.execute {
+            wakeChimePcm
+            turnChimePcm
+            endChimePcm
+        }
+    }
+
+    fun playWakeChime(onStart: ((durationMs: Long) -> Unit)? = null) = playPcmAsync(wakeChimePcm, onStart)
+    fun playTurnChime(onStart: ((durationMs: Long) -> Unit)? = null) = playPcmAsync(turnChimePcm, onStart)
+    fun playEndChime(onStart: ((durationMs: Long) -> Unit)? = null) = playPcmAsync(endChimePcm, onStart)
 
     private fun synthesize(totalDurationMs: Int, tones: List<ToneSpec>): ByteArray {
         val totalSamples = (SAMPLE_RATE * totalDurationMs) / 1000
@@ -100,10 +113,11 @@ object EarconPlayer {
         return bytes
     }
 
-    private fun playPcmAsync(pcm: ByteArray) {
+    private fun playPcmAsync(pcm: ByteArray, onStart: ((durationMs: Long) -> Unit)? = null) {
         executor.execute {
             var track: AudioTrack? = null
             try {
+                val durationMs = (pcm.size / 2L) * 1000L / SAMPLE_RATE
                 track = AudioTrack.Builder()
                     .setAudioAttributes(
                         AudioAttributes.Builder()
@@ -122,8 +136,8 @@ object EarconPlayer {
                     .setTransferMode(AudioTrack.MODE_STATIC)
                     .build()
                 track.write(pcm, 0, pcm.size)
+                onStart?.invoke(durationMs)
                 track.play()
-                val durationMs = (pcm.size / 2L) * 1000L / SAMPLE_RATE
                 Thread.sleep(durationMs + 90L)
             } catch (_: Exception) {
             } finally {
@@ -136,6 +150,99 @@ object EarconPlayer {
                 } catch (_: Exception) {
                 }
             }
+        }
+    }
+}
+
+/**
+ * Overlaps [jp.nuits.muse.audio.AndroidPcm24kTrack] native HAL construction with voice-call
+ * transport/admission setup so `hatch.voice.call.start` is sent without waiting for AudioTrack init.
+ */
+internal class DeferredVoicePcmSink(
+    private val createTrack: () -> VoicePcmSink,
+    private val fallbackCapacityBytes: Int = RealtimeVoiceCall.FRAME_BYTES * 8,
+    executor: ExecutorService = initExecutor,
+) : VoicePcmSink, Closeable {
+    private val lock = Any()
+    @Volatile
+    private var delegate: VoicePcmSink? = null
+    @Volatile
+    private var failure: Throwable? = null
+    @Volatile
+    private var closed = false
+    private val ready = CountDownLatch(1)
+
+    init {
+        executor.execute {
+            if (closed) {
+                ready.countDown()
+                return@execute
+            }
+            var created: VoicePcmSink? = null
+            var err: Throwable? = null
+            try {
+                created = createTrack()
+            } catch (t: Throwable) {
+                err = t
+            }
+            var closeImmediately = false
+            synchronized(lock) {
+                if (closed) {
+                    closeImmediately = true
+                } else if (created != null) {
+                    delegate = created
+                } else {
+                    failure = err
+                }
+            }
+            ready.countDown()
+            if (closeImmediately) {
+                runCatching { (created as? Closeable)?.close() }
+            }
+        }
+    }
+
+    private fun awaitDelegate(): VoicePcmSink {
+        delegate?.let { return it }
+        if (closed) throw IOException("Audio output closed")
+        try {
+            ready.await()
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw IOException("Audio output interrupted", e)
+        }
+        delegate?.let { return it }
+        failure?.let { throw if (it is IOException) it else IOException("Audio output unavailable", it) }
+        throw IOException("Audio output closed")
+    }
+
+    override val queueCapacityBytes: Int
+        get() = delegate?.queueCapacityBytes ?: fallbackCapacityBytes
+
+    override val queuedBytes: Int
+        get() = delegate?.queuedBytes ?: 0
+
+    override val outputLatencyMs: Long
+        get() = delegate?.outputLatencyMs ?: 0L
+
+    override fun writePcm(pcm: ByteArray): Int = awaitDelegate().writePcm(pcm)
+
+    override fun flushPcm(): Int = delegate?.flushPcm() ?: 0
+
+    override fun close() {
+        val toClose: VoicePcmSink?
+        synchronized(lock) {
+            if (closed) return
+            closed = true
+            toClose = delegate
+            delegate = null
+        }
+        runCatching { (toClose as? Closeable)?.close() }
+    }
+
+    companion object {
+        private val initExecutor: ExecutorService = Executors.newSingleThreadExecutor { r ->
+            Thread(r, "echomuse-track-init").apply { isDaemon = true }
         }
     }
 }

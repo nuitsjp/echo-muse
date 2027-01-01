@@ -16,6 +16,8 @@ import jp.nuits.muse.protocol.LinkOutcome
 import jp.nuits.muse.protocol.LinkSession
 
 private const val TARGET_MAX_AGE_MS = 25 * 60_000L
+private const val PREWARM_REFRESH_MS = 20 * 60_000L
+private const val PREWARM_RETRY_MS = 60_000L
 
 internal class ControlReconnectBackoff {
     private var nextMs = 2_000L
@@ -54,6 +56,7 @@ internal class LinkCoordinator(
     private val isCallActive: () -> Boolean,
     private val isNetworkOnline: () -> Boolean,
     private val buildDeviceDescription: (String) -> DeviceDescription,
+    private val refreshVmTarget: suspend (ownerKey: String) -> CachedVmTarget? = { null },
 ) {
     class CachedVmTarget(
         val ownerKey: String,
@@ -81,6 +84,7 @@ internal class LinkCoordinator(
     var cachedVmTarget: CachedVmTarget? = null
     private var prewarmedVoiceLink: PrewarmedVoiceLink? = null
     private var prewarmLauncherJob: Job? = null
+    private var prewarmRefreshJob: Job? = null
 
     fun cachedTarget(owner: String, connectedVm: String? = null): CachedVmTarget? =
         cachedVmTarget?.takeIf { it.usableBy(owner, connectedVm, SystemClock.elapsedRealtime()) }
@@ -108,6 +112,8 @@ internal class LinkCoordinator(
         synchronized(prewarmLock) {
             prewarmLauncherJob?.cancel()
             prewarmLauncherJob = null
+            prewarmRefreshJob?.cancel()
+            prewarmRefreshJob = null
             prewarmedVoiceLink?.let { link ->
                 link.stopSignal.complete(Unit)
                 link.job.cancel()
@@ -123,6 +129,8 @@ internal class LinkCoordinator(
         synchronized(prewarmLock) {
             prewarmLauncherJob?.cancel()
             prewarmLauncherJob = null
+            prewarmRefreshJob?.cancel()
+            prewarmRefreshJob = null
             val existing = prewarmedVoiceLink ?: return null
             prewarmedVoiceLink = null
             val now = SystemClock.elapsedRealtime()
@@ -138,28 +146,92 @@ internal class LinkCoordinator(
         }
     }
 
-    fun ensurePrewarmedVoiceLink(delayMs: Long = 0L) {
+    private fun scheduleRefreshLocked(delayMs: Long) {
+        prewarmRefreshJob?.cancel()
+        prewarmRefreshJob = scope.launch {
+            delay(delayMs)
+            if (connected() && !isCallActive()) {
+                ensurePrewarmedVoiceLink(forceRefresh = true)
+            }
+        }
+    }
+
+    private fun evictExpiredPrewarmLocked(now: Long) {
+        val cur = prewarmedVoiceLink ?: return
+        if (now - cur.createdAtElapsedMs >= TARGET_MAX_AGE_MS ||
+            now - cur.target.cachedAtElapsedMs >= TARGET_MAX_AGE_MS
+        ) {
+            prewarmedVoiceLink = null
+            cur.stopSignal.complete(Unit)
+            cur.job.cancel()
+        }
+    }
+
+    fun ensurePrewarmedVoiceLink(delayMs: Long = 0L, forceRefresh: Boolean = false) {
         val st = store() ?: return
         val pairing = st.loadPairing() ?: return
-        val target = cachedTarget(pairing.pairingId) ?: return
-        if (isCallActive() || !isNetworkOnline()) return
+        val existingTarget = cachedTarget(pairing.pairingId)
+        if (!forceRefresh && existingTarget == null) return
+        if (isCallActive()) return
+        if (!isNetworkOnline()) {
+            if (forceRefresh && connected()) {
+                synchronized(prewarmLock) {
+                    evictExpiredPrewarmLocked(SystemClock.elapsedRealtime())
+                    scheduleRefreshLocked(PREWARM_RETRY_MS)
+                }
+            }
+            return
+        }
 
         synchronized(prewarmLock) {
             val existing = prewarmedVoiceLink
-            if (existing != null &&
-                existing.target.usableBy(target.ownerKey, target.vmId, SystemClock.elapsedRealtime()) &&
+            if (!forceRefresh && existing != null &&
+                existingTarget != null &&
+                existing.target.usableBy(existingTarget.ownerKey, existingTarget.vmId, SystemClock.elapsedRealtime()) &&
                 existing.job.isActive &&
-                (SystemClock.elapsedRealtime() - existing.createdAtElapsedMs) < TARGET_MAX_AGE_MS
+                (SystemClock.elapsedRealtime() - existing.createdAtElapsedMs) < PREWARM_REFRESH_MS
             ) {
                 return
             }
             prewarmLauncherJob?.cancel()
+            prewarmRefreshJob?.cancel()
+            prewarmRefreshJob = null
             prewarmLauncherJob = scope.launch {
                 if (delayMs > 0L) delay(delayMs)
-                if (isCallActive() || !isNetworkOnline()) return@launch
+                if (isCallActive()) return@launch
+                if (!isNetworkOnline()) {
+                    if (connected()) {
+                        synchronized(prewarmLock) {
+                            evictExpiredPrewarmLocked(SystemClock.elapsedRealtime())
+                            scheduleRefreshLocked(PREWARM_RETRY_MS)
+                        }
+                    }
+                    return@launch
+                }
                 val curPairing = st.loadPairing() ?: return@launch
                 val ownerKey = curPairing.pairingId
-                val curTarget = cachedTarget(ownerKey) ?: return@launch
+                val curTarget = if (forceRefresh) {
+                    val refreshed = try {
+                        refreshVmTarget(ownerKey)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        null
+                    }
+                    refreshed ?: cachedTarget(ownerKey)
+                } else {
+                    cachedTarget(ownerKey)
+                }
+                if (curTarget == null) {
+                    if (connected() && !isCallActive()) {
+                        synchronized(prewarmLock) {
+                            evictExpiredPrewarmLocked(SystemClock.elapsedRealtime())
+                            scheduleRefreshLocked(PREWARM_RETRY_MS)
+                        }
+                    }
+                    return@launch
+                }
+                if (isCallActive() || !isNetworkOnline()) return@launch
 
                 val stopDef = CompletableDeferred<Unit>()
                 val candidate = callSession(curTarget, curPairing.nodeId, st)
@@ -188,24 +260,40 @@ internal class LinkCoordinator(
                     job = runJob,
                     createdAtElapsedMs = startedAt,
                 )
-                synchronized(prewarmLock) {
-                    prewarmedVoiceLink?.let { prev ->
-                        prev.stopSignal.complete(Unit)
-                        prev.job.cancel()
-                    }
-                    prewarmedVoiceLink = holder
-                }
                 runJob.start()
                 try {
                     candidate.waitTransportReady(20_000L)
-                    Log.i("EchoMuse", "Voice Noise session prewarmed in ${SystemClock.elapsedRealtime() - startedAt}ms (vm=${curTarget.vmId})")
-                } catch (e: Exception) {
+                    var installed = false
                     synchronized(prewarmLock) {
-                        // A call may have taken ownership while this launcher was being cancelled.
+                        if (!isCallActive() && connected()) {
+                            prewarmedVoiceLink?.let { prev ->
+                                prev.stopSignal.complete(Unit)
+                                prev.job.cancel()
+                            }
+                            prewarmedVoiceLink = holder
+                            installed = true
+                            val targetAge = (SystemClock.elapsedRealtime() - curTarget.cachedAtElapsedMs).coerceAtLeast(0L)
+                            val nextDelay = (TARGET_MAX_AGE_MS - targetAge - 60_000L)
+                                .coerceIn(30_000L, PREWARM_REFRESH_MS)
+                            scheduleRefreshLocked(nextDelay)
+                        }
+                    }
+                    if (!installed) {
+                        stopDef.complete(Unit)
+                        runJob.cancel()
+                    } else {
+                        Log.i("EchoMuse", "Voice Noise session prewarmed in ${SystemClock.elapsedRealtime() - startedAt}ms (vm=${curTarget.vmId})")
+                    }
+                } catch (e: Exception) {
+                    stopDef.complete(Unit)
+                    runJob.cancel()
+                    synchronized(prewarmLock) {
                         if (prewarmedVoiceLink === holder) {
                             prewarmedVoiceLink = null
-                            stopDef.complete(Unit)
-                            runJob.cancel()
+                        }
+                        if (e !is CancellationException && connected() && !isCallActive()) {
+                            evictExpiredPrewarmLocked(SystemClock.elapsedRealtime())
+                            scheduleRefreshLocked(PREWARM_RETRY_MS)
                         }
                     }
                     if (e is CancellationException) throw e

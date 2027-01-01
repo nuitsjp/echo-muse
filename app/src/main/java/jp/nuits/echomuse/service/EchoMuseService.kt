@@ -46,6 +46,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import jp.nuits.echomuse.R
+import jp.nuits.echomuse.audio.DeferredVoicePcmSink
 import jp.nuits.echomuse.audio.EarconPlayer
 import jp.nuits.echomuse.audio.WakeCuePlayer
 import jp.nuits.echomuse.ui.MainActivity
@@ -256,8 +257,24 @@ object EchoMuseRuntime {
 
     private val links = LinkCoordinator(
         scope, { store }, { _state.value.linkConnected }, { isCallActive },
-        ::isNetworkOnline, ::buildDeviceDescription,
+        ::isNetworkOnline, ::buildDeviceDescription, ::refreshCachedVmTargetForPrewarm,
     )
+
+    private suspend fun refreshCachedVmTargetForPrewarm(ownerKey: String): LinkCoordinator.CachedVmTarget? {
+        val st = store ?: return null
+        val pairing = st.loadPairing()?.takeIf { it.pairingId == ownerKey } ?: return null
+        val connectedVm = activeControlLink.get()?.takeIf { it.ownerKey == ownerKey }?.session?.vmId ?: return null
+        val apiRoot = ServerHosts.apiRoot(pairing.apiUrlV2)
+        var (vms, status) = MuseApi.fetchVmsWithStatus(pairing.accessToken, apiRoot)
+        if (status == 401) {
+            val (updated, _) = rotateDeviceTokenWithStatus(pairing, clearPrewarm = false)
+            if (!updated || !st.matchesPairing(ownerKey)) return null
+            val refreshed = st.loadPairing()?.takeIf { it.pairingId == ownerKey } ?: return null
+            vms = MuseApi.fetchVmsWithStatus(refreshed.accessToken, apiRoot).first
+        }
+        val vm = MuseApi.requireVm(vms, connectedVm)
+        return links.cacheVmTarget(ownerKey, connectedVm, vm.vmAuthToken, ServerHosts.noiseHost(pairing.noiseHost))
+    }
     private const val POST_HANGUP_GUARD_MS = 1_000L
     private const val WAKE_CHIME_MUTE_MS = 190L
     private const val TURN_CHIME_MUTE_MS = 250L
@@ -516,6 +533,7 @@ ${WakeCommandController.deviceGuideSection(s(R.string.wake_default, "Hey Muse"))
         synchronized(this) {
             if (appContext == null) {
                 appContext = ctx
+                EarconPlayer.warmUp()
                 WakeCuePlayer.onCuePlayback = { durationMs ->
                     soundEchoGuard.suppressFor(durationMs + CUE_ECHO_TAIL_MS)
                 }
@@ -1406,8 +1424,11 @@ ${WakeCommandController.deviceGuideSection(s(R.string.wake_default, "Hey Muse"))
         if (!isCallGenActive(callGen)) return failStart()
         CallDiagnostics.record("call", if (naming) "naming" else if (wakeGeneration != null) "wake" else "manual")
         if (!naming) {
-            wakeDisplayAndBringToFront()
-            EarconPlayer.playWakeChime()
+            EarconPlayer.playWakeChime { durationMs ->
+                if (isCallGenActive(callGen)) {
+                    preRollBuffer.muteUntil(SystemClock.elapsedRealtime() + durationMs + CUE_ECHO_TAIL_MS)
+                }
+            }
         }
 
         enrollmentHangupJob?.cancel()
@@ -1428,26 +1449,54 @@ ${WakeCommandController.deviceGuideSection(s(R.string.wake_default, "Hey Muse"))
                 )
             } else s
         }
+        if (!naming) {
+            scope.launch { wakeDisplayAndBringToFront() }
+        }
 
         val timeoutSec = _state.value.callLimitMinutes * 60.0
         val wakeLockMs = ((timeoutSec + CALL_OVERALL_GRACE_SEC + 10.0) * 1000).toLong()
         val launchedJob = scope.launch {
-            val pm = appContext?.getSystemService(Context.POWER_SERVICE) as? PowerManager
-            val wl = pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "echomuse:voicecall")?.apply {
-                acquire(wakeLockMs)
-            }
-            @Suppress("DEPRECATION")
-            val screenWl = pm?.newWakeLock(
-                PowerManager.SCREEN_BRIGHT_WAKE_LOCK or
-                    PowerManager.ACQUIRE_CAUSES_WAKEUP or
-                    PowerManager.ON_AFTER_RELEASE,
-                "echomuse:callscreen",
-            )?.apply {
-                acquire(wakeLockMs)
-            }
-            var track: AndroidPcm24kTrack? = null
-            var voiceLinkStop: CompletableDeferred<Unit>? = null
             val callStartMs = SystemClock.elapsedRealtime()
+            val pm = appContext?.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            val wakeLockGuard = Any()
+            var wakeLocksReleased = false
+            var wl: PowerManager.WakeLock? = null
+            var screenWl: PowerManager.WakeLock? = null
+            if (pm != null) {
+                launch {
+                    val partial = runCatching {
+                        pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "echomuse:voicecall").apply {
+                            acquire(wakeLockMs)
+                        }
+                    }.getOrNull()
+                    @Suppress("DEPRECATION")
+                    val screen = runCatching {
+                        pm.newWakeLock(
+                            PowerManager.SCREEN_BRIGHT_WAKE_LOCK or
+                                PowerManager.ACQUIRE_CAUSES_WAKEUP or
+                                PowerManager.ON_AFTER_RELEASE,
+                            "echomuse:callscreen",
+                        ).apply {
+                            acquire(wakeLockMs)
+                        }
+                    }.getOrNull()
+                    val releaseNow = synchronized(wakeLockGuard) {
+                        if (wakeLocksReleased) {
+                            true
+                        } else {
+                            wl = partial
+                            screenWl = screen
+                            false
+                        }
+                    }
+                    if (releaseNow) {
+                        runCatching { if (screen?.isHeld == true) screen.release() }
+                        runCatching { if (partial?.isHeld == true) partial.release() }
+                    }
+                }
+            }
+            var track: Closeable? = null
+            var voiceLinkStop: CompletableDeferred<Unit>? = null
             var callEndReason: String? = null
             try {
                 val ownerKey = pairing.pairingId
@@ -1576,7 +1625,7 @@ ${WakeCommandController.deviceGuideSection(s(R.string.wake_default, "Hey Muse"))
                 }
 
                 if (!isCallGenActive(callGen)) return@launch
-                val createdTrack = AndroidPcm24kTrack()
+                val createdTrack = DeferredVoicePcmSink(::AndroidPcm24kTrack)
                 synchronized(callLock) {
                     if (!isCallGenActive(callGen)) {
                         createdTrack.close()
@@ -1607,7 +1656,11 @@ ${WakeCommandController.deviceGuideSection(s(R.string.wake_default, "Hey Muse"))
                     val s = _state.value
                     if (s.pendingWakeEnrollment == null && s.naming?.step != NamingStep.DECIDED) {
                         preRollBuffer.muteUntil(SystemClock.elapsedRealtime() + TURN_CHIME_MUTE_MS)
-                        EarconPlayer.playTurnChime()
+                        EarconPlayer.playTurnChime { durationMs ->
+                            if (isCallGenActive(callGen)) {
+                                preRollBuffer.muteUntil(SystemClock.elapsedRealtime() + durationMs + CUE_ECHO_TAIL_MS)
+                            }
+                        }
                     }
                 }
                 fun cleanupFailure(session: LinkSession): (String, ByteArray) -> Unit = { id, body ->
@@ -1765,12 +1818,19 @@ ${WakeCommandController.deviceGuideSection(s(R.string.wake_default, "Hey Muse"))
                     playEndChime()
                     resumeAfterCall(500L)
                 }
+                val (heldScreenWl, heldWl) = synchronized(wakeLockGuard) {
+                    wakeLocksReleased = true
+                    val pair = screenWl to wl
+                    screenWl = null
+                    wl = null
+                    pair
+                }
                 try {
-                    if (screenWl?.isHeld == true) screenWl.release()
+                    if (heldScreenWl?.isHeld == true) heldScreenWl.release()
                 } catch (_: Exception) {
                 }
                 try {
-                    if (wl?.isHeld == true) wl.release()
+                    if (heldWl?.isHeld == true) heldWl.release()
                 } catch (_: Exception) {
                 }
             }
@@ -2296,7 +2356,10 @@ ${WakeCommandController.deviceGuideSection(s(R.string.wake_default, "Hey Muse"))
                 val pairing = store?.loadPairing() ?: continue
                 val ageSec = (System.currentTimeMillis() / 1000L) - pairing.accessTokenSavedAt
                 if (ageSec >= 3 * 3600L && isNetworkOnline()) {
-                    rotateDeviceTokenWithStatus(pairing)
+                    val (updated, _) = rotateDeviceTokenWithStatus(pairing)
+                    if (updated && _state.value.linkConnected && !isCallActive) {
+                        links.ensurePrewarmedVoiceLink(forceRefresh = true)
+                    }
                 }
             }
         }
@@ -2379,10 +2442,15 @@ ${WakeCommandController.deviceGuideSection(s(R.string.wake_default, "Hey Muse"))
         }
     }
 
-    private suspend fun rotateDeviceTokenWithStatus(pairing: SavedPairing): Pair<Boolean, Int?> {
+    private suspend fun rotateDeviceTokenWithStatus(
+        pairing: SavedPairing,
+        clearPrewarm: Boolean = true,
+    ): Pair<Boolean, Int?> {
         val st = store ?: return false to null
         val result = st.refresh(pairing)
-        if (result.first || result.second == 401) links.clearPrewarmedVoiceLink(clearVmCache = true)
+        if ((clearPrewarm && result.first) || result.second == 401) {
+            links.clearPrewarmedVoiceLink(clearVmCache = true)
+        }
         if (result.second == 401 && st.loadPairing() == null) {
             handleAuthUnpaired("refresh_rejected", s(R.string.error_device_token_rejected, "Device token rejected. Please pair again."))
         }

@@ -113,6 +113,12 @@ class MainActivity : Activity() {
     private var clipTarget: TextureView? = null
     private var playingClip: File? = null
     private var playingAssets: AvatarAssets? = null
+    private var clipVideoW: Int = 0
+    private var clipVideoH: Int = 0
+    private val clipGen = java.util.concurrent.atomic.AtomicLong(0L)
+    private val clipMediaExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+        Thread(r, "echomuse-clip-media").apply { isDaemon = true }
+    }
     private var resumed = false
     private var callLiveSurface: Surface? = null
     private var lastLiveVideoW: Int = 0
@@ -141,6 +147,7 @@ class MainActivity : Activity() {
 
         EchoMuseRuntime.initialize(this)
         EchoMuseService.start(this)
+        uiScope.launch(Dispatchers.Default) { Backdrop.warmUp(this@MainActivity) }
 
         buildLayout()
         applyImmersiveFullscreen()
@@ -290,6 +297,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         releaseClip()
+        clipMediaExecutor.shutdown()
         EchoMuseRuntime.attachVideoSurface(null)
         callLiveSurface?.release()
         callLiveSurface = null
@@ -566,9 +574,24 @@ class MainActivity : Activity() {
                     callLiveSurface?.release()
                     val surf = Surface(st)
                     callLiveSurface = surf
-                    EchoMuseRuntime.attachVideoSurface(surf)
-                    if (lastLiveVideoW > 0 && lastLiveVideoH > 0) {
-                        applyAspectFitMatrix(callLiveVideoView, lastLiveVideoW, lastLiveVideoH)
+                    // Wait for any queued avatar MediaPlayer.release() on clipMediaExecutor so MT8163B hardware
+                    // H.264 decoder is guaranteed free before AndroidH264SurfaceDecoder opens.
+                    runCatching {
+                        clipMediaExecutor.execute {
+                            runOnUiThread {
+                                if (callLiveSurface === surf) {
+                                    EchoMuseRuntime.attachVideoSurface(surf)
+                                    if (lastLiveVideoW > 0 && lastLiveVideoH > 0) {
+                                        applyAspectFitMatrix(callLiveVideoView, lastLiveVideoW, lastLiveVideoH)
+                                    }
+                                }
+                            }
+                        }
+                    }.onFailure {
+                        EchoMuseRuntime.attachVideoSurface(surf)
+                        if (lastLiveVideoW > 0 && lastLiveVideoH > 0) {
+                            applyAspectFitMatrix(callLiveVideoView, lastLiveVideoW, lastLiveVideoH)
+                        }
                     }
                 }
 
@@ -958,11 +981,16 @@ class MainActivity : Activity() {
             }
 
             override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) {
-                if (view === clipTarget) clipPlayer?.let { applyAspectFitMatrix(view, it.videoWidth, it.videoHeight) }
+                if (view === clipTarget && clipVideoW > 0 && clipVideoH > 0) {
+                    applyAspectFitMatrix(view, clipVideoW, clipVideoH)
+                }
             }
 
             override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
-                if (view === clipTarget) releaseClip()
+                if (view === clipTarget && clipPlayer != null) {
+                    releaseClip(surfaceTextureToRelease = st)
+                    return false
+                }
                 return true
             }
 
@@ -976,42 +1004,102 @@ class MainActivity : Activity() {
         releaseClip()
         if (!resumed || file == null) return
         val texture = view.surfaceTexture ?: return
+        val surface = try {
+            Surface(texture)
+        } catch (_: Exception) {
+            view.visibility = View.GONE
+            return
+        }
+        val gen = clipGen.incrementAndGet()
         val player = MediaPlayer()
         clipPlayer = player
         clipTarget = view
         playingClip = file
         playingAssets = assets
-        try {
-            player.setDataSource(file.absolutePath)
-            val surface = Surface(texture)
-            try {
-                player.setSurface(surface)
-            } finally {
-                surface.release()
+        clipVideoW = 0
+        clipVideoH = 0
+        player.setOnVideoSizeChangedListener { mp, w, h ->
+            if (mp === clipPlayer) {
+                clipVideoW = w
+                clipVideoH = h
+                applyAspectFitMatrix(view, w, h)
             }
-            player.setVolume(0f, 0f)
-            player.isLooping = true
-            player.setOnVideoSizeChangedListener { mp, w, h ->
-                if (mp === clipPlayer) applyAspectFitMatrix(view, w, h)
+        }
+        player.setOnPreparedListener { mp ->
+            if (mp === clipPlayer && clipGen.get() == gen) {
+                runCatching { mp.start() }
             }
-            player.setOnPreparedListener { if (it === clipPlayer) it.start() }
-            player.setOnErrorListener { mp, _, _ ->
-                if (mp === clipPlayer) releaseClip()
-                true
+        }
+        player.setOnErrorListener { mp, _, _ ->
+            if (mp === clipPlayer) {
+                view.visibility = View.GONE
+                releaseClip()
             }
-            player.prepareAsync()
-        } catch (_: Exception) {
-            releaseClip()
+            true
+        }
+        val path = file.absolutePath
+        runCatching {
+            clipMediaExecutor.execute {
+                try {
+                    if (clipGen.get() != gen) {
+                        runCatching { player.release() }
+                        return@execute
+                    }
+                    player.setDataSource(path)
+                    player.setSurface(surface)
+                    player.setVolume(0f, 0f)
+                    player.isLooping = true
+                    if (clipGen.get() != gen) {
+                        runCatching { player.release() }
+                        return@execute
+                    }
+                    player.prepareAsync()
+                } catch (_: Exception) {
+                    runCatching { player.release() }
+                    runOnUiThread {
+                        if (clipPlayer === player) {
+                            view.visibility = View.GONE
+                            clipPlayer = null
+                            clipTarget = null
+                            playingClip = null
+                            playingAssets = null
+                        }
+                    }
+                } finally {
+                    runCatching { surface.release() }
+                }
+            }
+        }.onFailure {
+            runCatching { surface.release() }
+            runCatching { player.release() }
+            view.visibility = View.GONE
+            clipPlayer = null
+            clipTarget = null
+            playingClip = null
+            playingAssets = null
         }
     }
 
-    private fun releaseClip() {
+    private fun releaseClip(surfaceTextureToRelease: SurfaceTexture? = null) {
+        clipGen.incrementAndGet()
         val player = clipPlayer
         clipPlayer = null
         clipTarget = null
         playingClip = null
         playingAssets = null
-        player?.release()
+        clipVideoW = 0
+        clipVideoH = 0
+        if (player != null || surfaceTextureToRelease != null) {
+            runCatching {
+                clipMediaExecutor.execute {
+                    if (player != null) runCatching { player.release() }
+                    if (surfaceTextureToRelease != null) runCatching { surfaceTextureToRelease.release() }
+                }
+            }.onFailure {
+                if (player != null) runCatching { player.release() }
+                if (surfaceTextureToRelease != null) runCatching { surfaceTextureToRelease.release() }
+            }
+        }
     }
 
     private fun applyAspectFitMatrix(view: TextureView, videoW: Int, videoH: Int) {
