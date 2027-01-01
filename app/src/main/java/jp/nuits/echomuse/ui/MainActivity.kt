@@ -550,15 +550,33 @@ class MainActivity : Activity() {
             isClickable = false
         }
 
-        rootFrame.addView(standbyContainer, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        rootFrame.addView(callContainer, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        rootFrame.addView(setupContainer, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        rootFrame.addView(suspendedPanel, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        rootFrame.addView(settingsOverlay, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        rootFrame.addView(perimeterView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        rootFrame.addView(dimScrimView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        rootFrame.addView(standbyContainer, FrameLayout.LayoutParams(960, 480))
+        rootFrame.addView(callContainer, FrameLayout.LayoutParams(960, 480))
+        rootFrame.addView(setupContainer, FrameLayout.LayoutParams(960, 480))
+        rootFrame.addView(suspendedPanel, FrameLayout.LayoutParams(960, 480))
+        rootFrame.addView(settingsOverlay, FrameLayout.LayoutParams(960, 480))
+        rootFrame.addView(perimeterView, FrameLayout.LayoutParams(960, 480))
+        rootFrame.addView(dimScrimView, FrameLayout.LayoutParams(960, 480))
 
         setContentView(rootFrame)
+        // Fire HD 10 patch: the UI is laid out for the Echo Show 5's fixed
+        // 960x480 panel. Scale the whole root view to fit larger displays
+        // and center it, preserving the 2:1 aspect ratio.
+        rootFrame.addOnLayoutChangeListener { _, left, top, right, bottom, _, _, _, _ ->
+            val w = (right - left).toFloat()
+            val h = (bottom - top).toFloat()
+            if (w > 0f && h > 0f) {
+                val scale = minOf(w / 960f, h / 480f)
+                if (scale > 1f) {
+                    rootFrame.pivotX = 0f
+                    rootFrame.pivotY = 0f
+                    rootFrame.scaleX = scale
+                    rootFrame.scaleY = scale
+                    rootFrame.translationX = (w - 960f * scale) / 2f
+                    rootFrame.translationY = (h - 480f * scale) / 2f
+                }
+            }
+        }
         updateClockText()
     }
 
