@@ -861,6 +861,16 @@ ${WakeCommandController.deviceGuideSection(s(R.string.wake_default, "Hey Muse"))
 
     internal fun wakeCaptureSummary(): String? = wakeCaptureRecorder?.stats()?.formatSummary()
 
+    internal fun retrainCustomWake(): Pair<Boolean, String> {
+        val engine = wakeEngine ?: return false to "ERROR: wake engine unavailable"
+        if (engine.store.loadFailed) return false to "ERROR: wake data unreadable"
+        val lib = engine.store.library
+        val profile = lib.primaryCustomProfile() ?: return false to "ERROR: no custom wake profile"
+        if (!lib.canTrain(profile)) return false to "ERROR: not enough training clips"
+        trainInBackground(profile.number, select = lib.activeNumber == profile.number)
+        return true to "OK: retraining model=${profile.number} speakers=${profile.speakers.size}"
+    }
+
     fun isCustomProfileDirty(profile: WakeProfile, householdCount: Int): Boolean {
         if (profile.model == null) return true
         val prefs = appContext?.getSharedPreferences("wake", Context.MODE_PRIVATE) ?: return false
@@ -2544,6 +2554,7 @@ class EchoMuseService : Service() {
     override fun dump(fd: java.io.FileDescriptor, writer: java.io.PrintWriter, args: Array<out String>) {
         CallDiagnostics.snapshot().forEach { writer.println(it) }
         EchoMuseRuntime.wakeCaptureSummary()?.let { writer.println(it) }
+        EchoMuseRuntime.state.value.trainingPercent?.let { writer.println("wake_training percent=$it") }
     }
 
     companion object {
@@ -2626,6 +2637,7 @@ class AdminCommandReceiver : BroadcastReceiver() {
         const val ACTION_HANGUP = "jp.nuits.echomuse.ACTION_HANGUP"
         const val ACTION_TOGGLE_WAKEWORD = "jp.nuits.echomuse.ACTION_TOGGLE_WAKEWORD"
         const val ACTION_SET_WAKE_CAPTURE = "jp.nuits.echomuse.ACTION_SET_WAKE_CAPTURE"
+        const val ACTION_RETRAIN_WAKE = "jp.nuits.echomuse.ACTION_RETRAIN_WAKE"
 
         internal data class WakeCaptureIntentParams(
             val enabled: Boolean? = null,
@@ -2720,6 +2732,11 @@ class AdminCommandReceiver : BroadcastReceiver() {
                 } else {
                     "ERROR: wake capture unavailable"
                 }
+            }
+            ACTION_RETRAIN_WAKE -> {
+                val (ok, msg) = EchoMuseRuntime.retrainCustomWake()
+                resultCode = if (ok) 0 else 1
+                resultData = msg
             }
             "jp.nuits.echomuse.ACTION_PREVIEW_UI" -> {
                 val mode = intent.getStringExtra("mode") ?: "reset"
