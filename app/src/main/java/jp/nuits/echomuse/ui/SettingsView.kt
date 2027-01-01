@@ -715,6 +715,7 @@ internal class SettingsView(
                     change {
                         engine.clearAllProfiles()
                         runtime.clearCustomTrainedSignature()
+                        runtime.clearWakeCaptures()
                     }
                 }
             }, 162, 52, 136, 58)
@@ -842,6 +843,7 @@ internal class SettingsView(
             change {
                 engine.resetUnreadableLibrary()
                 runtime.clearCustomTrainedSignature()
+                runtime.clearWakeCaptures()
             }
         }
 

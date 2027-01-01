@@ -2,6 +2,7 @@ package jp.nuits.echomuse.service
 
 import android.os.SystemClock
 import android.util.Log
+import jp.nuits.echomuse.BuildConfig
 import jp.nuits.echomuse.customwake.CustomWakeAudioSession
 import jp.nuits.echomuse.customwake.CustomWakeModel
 import jp.nuits.echomuse.customwake.WakeEngine
@@ -147,7 +148,8 @@ internal class AudioCaptureLoop(
     private val standardLiveTestThreshold: () -> Int? = { null },
     private val suppressLiveUntilMs: () -> Long = { 0L },
     private val onLiveTelemetry: (WakeLiveTelemetry) -> Unit = {},
-    private val onWake: (Long) -> Unit,
+    private val wakeCaptureRecorder: () -> WakeCaptureRecorder? = { null },
+    private val onWake: (Long, String?) -> Unit,
     private val onOverflow: () -> Unit,
 ) {
     private var audioLoopJob: Job? = null
@@ -328,8 +330,10 @@ internal class AudioCaptureLoop(
                             )
                         }
 
+                        val recorder = wakeCaptureRecorder()
                         when (action) {
                             WakeResetAction.COLD -> {
+                                recorder?.resetRing()
                                 if (useCustom) {
                                     closeStandardDetector()
                                     customSession.selectModel(desiredCustomModel, thresholdPercent)
@@ -361,6 +365,7 @@ internal class AudioCaptureLoop(
                             }
                             WakeResetAction.NONE -> {
                                 if (!willFeed) {
+                                    recorder?.resetRing()
                                     measurement = null
                                     val testOrCaptureConfigured = engine.isSessionActive ||
                                         standardLiveTestThreshold() != null ||
@@ -391,8 +396,49 @@ internal class AudioCaptureLoop(
                         var woke = false
                         var decisionScore = 0f
                         var peakScore = 0f
+                        fun buildWakeTrigger(
+                            source: String,
+                            customMode: Boolean,
+                            cutoffPercent: Int,
+                            decision: Float,
+                            peak: Float,
+                        ): WakeCaptureTrigger {
+                            val lib = if (customMode && !curState.wakeDataError && !engine.store.loadFailed) {
+                                engine.store.library
+                            } else {
+                                null
+                            }
+                            val profile = lib?.active
+                            return WakeCaptureTrigger(
+                                triggerSource = source,
+                                wakeMode = if (customMode) WakeCaptureRecorder.MODE_CUSTOM else WakeCaptureRecorder.MODE_STANDARD,
+                                profileNumber = profile?.number,
+                                profileName = profile?.name,
+                                speakerCount = profile?.speakers?.size,
+                                similarPhraseCount = profile?.similarPhrases?.size,
+                                householdSoundCount = lib?.householdSounds?.size,
+                                threshold = cutoffPercent,
+                                recommendedThreshold = profile?.recommendedThreshold,
+                                sensitivityLevel = profile?.sensitivityLevel,
+                                decisionScore = decision,
+                                peakScore = peak,
+                                nativeSampleRateHz = captured.nativeSampleRate,
+                                autoGainScale = captured.autoGainScale,
+                                appVersion = BuildConfig.APP_VERSION,
+                                customWakeVersion = BuildConfig.CUSTOM_WAKE_VERSION,
+                            )
+                        }
                         if (willFeed) {
+                            val eligibleForCapture = (shouldDetect || activeCustomLiveTest || activeStandardLiveTest) &&
+                                !activeCustomCapture && !soundSuppressed && !hwMuted
+                            recorder?.onAudioFrame(
+                                nativePcm = captured.nativePcm,
+                                nativeSampleRateHz = captured.nativeSampleRate,
+                                pcm24k = pcmBytes,
+                                eligibleForCapture = eligibleForCapture,
+                            )
                             if (useCustom) {
+                                val prevCustomLiveHits = if (activeCustomLiveTest) engine.liveTestHit.value?.count ?: 0 else 0
                                 val res = customSession.feedPcm(
                                     nativePcm = captured.nativePcm,
                                     nativeSampleRate = captured.nativeSampleRate,
@@ -403,11 +449,23 @@ internal class AudioCaptureLoop(
                                 )
                                 if (activeCustomLiveTest) {
                                     val hitState = engine.liveTestHit.value
+                                    val currentLiveHits = hitState?.count ?: 0
+                                    if (currentLiveHits > prevCustomLiveHits) {
+                                        recorder?.captureTrigger(
+                                            buildWakeTrigger(
+                                                source = WakeCaptureRecorder.SOURCE_LIVE_TEST,
+                                                customMode = true,
+                                                cutoffPercent = curState.wakeThreshold,
+                                                decision = hitState?.score ?: res.decisionScore,
+                                                peak = res.peakScore,
+                                            ),
+                                        )
+                                    }
                                     onLiveTelemetry(
                                         WakeLiveTelemetry(
                                             score = if (tapSuppressed) 0f else res.decisionScore,
                                             micRms = pcm16Rms(pcmBytes),
-                                            hitCount = hitState?.count ?: 0,
+                                            hitCount = currentLiveHits,
                                             hitAtElapsedMs = hitState?.timestampMs ?: 0L,
                                             seq = ++telemetrySeq,
                                         ),
@@ -452,6 +510,16 @@ internal class AudioCaptureLoop(
                                     val hit = std.feedPcm(captured.nativePcm, captured.nativeSampleRate)
                                     val score = if (tapSuppressed) 0f else std.takePeakWindowMean()
                                     if (hit && !tapSuppressed && nowElapsed - lastStdLiveHitMs >= LIVE_TEST_DEBOUNCE_MS) {
+                                        val livePeak = std.takePeakScore()
+                                        recorder?.captureTrigger(
+                                            buildWakeTrigger(
+                                                source = WakeCaptureRecorder.SOURCE_LIVE_TEST,
+                                                customMode = false,
+                                                cutoffPercent = stdLiveCutoff,
+                                                decision = score,
+                                                peak = livePeak,
+                                            ),
+                                        )
                                         stdLiveHitCount++
                                         lastStdLiveHitMs = nowElapsed
                                         std.resetWindow(stdLiveCutoff / 100f)
@@ -506,8 +574,17 @@ internal class AudioCaptureLoop(
                         }
 
                         if (woke && !isCallActive()) {
+                            val captureId = recorder?.captureTrigger(
+                                buildWakeTrigger(
+                                    source = WakeCaptureRecorder.SOURCE_STANDBY,
+                                    customMode = useCustom,
+                                    cutoffPercent = thresholdPercent,
+                                    decision = decisionScore,
+                                    peak = peakScore,
+                                ),
+                            )
                             if (useCustom) customSession.reset() else standardDetector?.reset()
-                            onWake(generation)
+                            onWake(generation, captureId)
                         }
                     }
                 } catch (e: CancellationException) {
