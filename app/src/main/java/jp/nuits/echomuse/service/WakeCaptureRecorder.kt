@@ -207,7 +207,6 @@ internal class WakeCaptureRecorder(
     fun onAudioFrame(
         nativePcm: ByteArray,
         nativeSampleRateHz: Int,
-        pcm24k: ByteArray,
         eligibleForCapture: Boolean,
     ) {
         val cfg = configRef.get()
@@ -219,8 +218,7 @@ internal class WakeCaptureRecorder(
             ring.clear()
             return
         }
-        val (pcm, rateHz) = selectEngineInputStream(nativePcm, nativeSampleRateHz, pcm24k)
-        ring.append(pcm, rateHz)
+        ring.append(nativePcm, nativeSampleRateHz)
     }
 
     /** Called exclusively from the audio capture loop thread when the audio stream resets or pauses. */
@@ -439,13 +437,6 @@ internal class WakeCaptureRecorder(
 
         private val ID_FORMATTER: DateTimeFormatter =
             DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmssSSS'Z'").withZone(ZoneOffset.UTC)
-
-        internal fun selectEngineInputStream(
-            nativePcm: ByteArray,
-            nativeSampleRateHz: Int,
-            pcm24k: ByteArray,
-        ): Pair<ByteArray, Int> =
-            if (nativeSampleRateHz == 16_000) nativePcm to 16_000 else pcm24k to 24_000
 
         internal fun encodePcm16MonoWav(pcmBytes: ByteArray, sampleRateHz: Int): ByteArray {
             require(pcmBytes.size % 2 == 0) { "PCM16 byte count must be even" }

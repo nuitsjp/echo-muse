@@ -16,8 +16,8 @@ check(appVersionCode >= 1) { "appVersionCode must be >= 1: $appVersion" }
 val museGadgetSdkVersion = "v0.5.1"
 val customWakeVersion = "v0.2.4"
 // Unreleased main commits pinned on JitPack until formal SemVer release tags are published.
-val museGadgetSdkArtifact = "e3c77e1cd8"
-val customWakeArtifact = "2533178f2f"
+val museGadgetSdkArtifact = "6fb8620c48"
+val customWakeArtifact = "1a066fdaa9"
 val ortVersion = "1.24.3"
 
 // Fetch immutable openWakeWord ONNX feature-extraction models & ONNX Runtime notices at build time
