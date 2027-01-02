@@ -530,15 +530,13 @@ internal class AudioCaptureLoop(
                             recorder?.onAudioFrame(
                                 nativePcm = captured.nativePcm,
                                 nativeSampleRateHz = captured.nativeSampleRate,
-                                pcm24k = pcmBytes,
                                 eligibleForCapture = eligibleForCapture,
                             )
                             if (useCustom) {
                                 val prevCustomLiveHits = if (activeCustomLiveTest) engine.liveTestHit.value?.count ?: 0 else 0
                                 val res = customSession.feedPcm(
-                                    nativePcm = captured.nativePcm,
-                                    nativeSampleRate = captured.nativeSampleRate,
-                                    pcm24k = pcmBytes,
+                                    pcmLe = captured.nativePcm,
+                                    sampleRateHz = captured.nativeSampleRate,
                                     captureStartElapsedMs = captureStartElapsed,
                                     captureEndElapsedMs = captureEndElapsed,
                                     nowElapsedMs = nowElapsed,

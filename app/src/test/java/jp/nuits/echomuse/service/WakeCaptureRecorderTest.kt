@@ -98,7 +98,7 @@ class WakeCaptureRecorderTest {
             assertFalse(recorder.isRingAllocatedForTest)
 
             val pcm = pcm16Bytes(100, 200, 300, 400)
-            recorder.onAudioFrame(pcm, 48_000, pcm, eligibleForCapture = true)
+            recorder.onAudioFrame(pcm, 48_000, eligibleForCapture = true)
             assertFalse(recorder.isRingAllocatedForTest)
             assertNull(recorder.captureTrigger(sampleTrigger()))
             assertEquals(0, recorder.stats().entryCount)
@@ -123,19 +123,6 @@ class WakeCaptureRecorderTest {
     }
 
     @Test
-    fun selectEngineInputStreamMatchesCustomWakeExtractor() {
-        val native16 = pcm16Bytes(1, 2)
-        val pcm24 = pcm16Bytes(9, 10, 11)
-        val (bytes16, rate16) = WakeCaptureRecorder.selectEngineInputStream(native16, 16_000, pcm24)
-        assertSame(native16, bytes16)
-        assertEquals(16_000, rate16)
-
-        val (bytes24, rate24) = WakeCaptureRecorder.selectEngineInputStream(native16, 48_000, pcm24)
-        assertSame(pcm24, bytes24)
-        assertEquals(24_000, rate24)
-    }
-
-    @Test
     fun writesValidWavMetadataModelSnapshotAndPostCallOutcome() = runBlocking {
         val root = File(temp.root, "wake-captures")
         val storeFile = File(temp.root, "family-wake.json")
@@ -150,10 +137,10 @@ class WakeCaptureRecorderTest {
                 initialConfig = WakeCaptureConfig(enabled = true),
                 writerDispatcher = Dispatchers.Unconfined,
                 clock = clock,
-                durationMs = 20L, // 24 kHz -> 960 bytes
+                durationMs = 20L, // 48 kHz -> 1,920 bytes
             )
             val pcm = pcm16Bytes(10, -20, 300, -400)
-            recorder.onAudioFrame(pcm, 48_000, pcm, eligibleForCapture = true)
+            recorder.onAudioFrame(pcm, 48_000, eligibleForCapture = true)
             val id = recorder.captureTrigger(sampleTrigger())
             assertNotNull(id)
 
@@ -171,8 +158,8 @@ class WakeCaptureRecorderTest {
             assertEquals(36 + pcm.size, hdr.getInt(4))
             assertEquals(1.toShort(), hdr.getShort(20)) // PCM
             assertEquals(1.toShort(), hdr.getShort(22)) // Mono
-            assertEquals(24_000, hdr.getInt(24))
-            assertEquals(48_000, hdr.getInt(28))
+            assertEquals(48_000, hdr.getInt(24))
+            assertEquals(96_000, hdr.getInt(28))
             assertEquals(16.toShort(), hdr.getShort(34))
             assertEquals("data", wav.copyOfRange(36, 40).decodeToString())
             assertEquals(pcm.size, hdr.getInt(40))
@@ -184,7 +171,7 @@ class WakeCaptureRecorderTest {
             assertEquals("standby", meta.getString("trigger_source"))
             assertEquals("custom", meta.getString("wake_mode"))
             assertEquals(78, meta.getInt("threshold"))
-            assertEquals(24_000, meta.getInt("sample_rate_hz"))
+            assertEquals(48_000, meta.getInt("sample_rate_hz"))
             assertEquals(48_000, meta.getInt("native_sample_rate_hz"))
             assertTrue(meta.isNull("call_started"))
             val modelSha = meta.getString("model_weights_sha256")
@@ -225,17 +212,17 @@ class WakeCaptureRecorderTest {
             val pcm = pcm16Bytes(1, 2, 3, 4)
 
             writeFamilyWakeFile(storeFile, modelTag = "old-model")
-            recorder.onAudioFrame(pcm, 16_000, pcm, eligibleForCapture = true)
+            recorder.onAudioFrame(pcm, 16_000, eligibleForCapture = true)
             val id1 = recorder.captureTrigger(sampleTrigger())!!
             val oldModelSha = JSONObject(File(root, "captures/$id1.json").readText()).getString("model_weights_sha256")
 
             writeFamilyWakeFile(storeFile, modelTag = "new-model")
             clock.current = clock.current.plusSeconds(10)
-            recorder.onAudioFrame(pcm, 16_000, pcm, eligibleForCapture = true)
+            recorder.onAudioFrame(pcm, 16_000, eligibleForCapture = true)
             val id2 = recorder.captureTrigger(sampleTrigger())!!
 
             clock.current = clock.current.plusSeconds(10)
-            recorder.onAudioFrame(pcm, 16_000, pcm, eligibleForCapture = true)
+            recorder.onAudioFrame(pcm, 16_000, eligibleForCapture = true)
             val id3 = recorder.captureTrigger(sampleTrigger())!!
             val newModelSha = JSONObject(File(root, "captures/$id3.json").readText()).getString("model_weights_sha256")
 
@@ -275,7 +262,7 @@ class WakeCaptureRecorderTest {
             )
             val pcm = pcm16Bytes(5, 6, 7, 8)
 
-            recorder.onAudioFrame(pcm, 16_000, pcm, eligibleForCapture = true)
+            recorder.onAudioFrame(pcm, 16_000, eligibleForCapture = true)
             assertNull(recorder.captureTrigger(sampleTrigger(source = WakeCaptureRecorder.SOURCE_LIVE_TEST)))
             assertNull(recorder.captureTrigger(sampleTrigger(mode = WakeCaptureRecorder.MODE_STANDARD, profileNumber = null)))
 
@@ -285,7 +272,7 @@ class WakeCaptureRecorderTest {
             val liveMeta = JSONObject(File(root, "captures/$liveId.json").readText())
             assertFalse(liveMeta.getBoolean("call_started"))
 
-            recorder.onAudioFrame(pcm, 16_000, pcm, eligibleForCapture = true)
+            recorder.onAudioFrame(pcm, 16_000, eligibleForCapture = true)
             val stdId = recorder.captureTrigger(sampleTrigger(mode = WakeCaptureRecorder.MODE_STANDARD, profileNumber = null))
             assertNotNull(stdId)
             val stdMeta = JSONObject(File(root, "captures/$stdId.json").readText())

@@ -196,7 +196,7 @@ internal object WakeCaptureOfflineAnalyzer {
         thresholdPercent: Int,
         wav: DecodedWav,
     ): ReplayPassResult {
-        // 40 ms frames matching AndroidMic24kCapture (1,280 bytes at 16 kHz; 1,920 bytes at 24 kHz)
+        // 40 ms frames matching AndroidMic24kCapture (1,280 bytes at 16 kHz; 1,920 bytes at 24 kHz; 3,840 bytes at 48 kHz)
         val frameBytes = ((wav.sampleRateHz * 2 * 40) / 1000).coerceAtLeast(2) and 1.inv()
         engine.createAudioSession().use { session ->
             session.selectModel(model, thresholdPercent)
@@ -208,11 +208,7 @@ internal object WakeCaptureOfflineAnalyzer {
             while (offset < wav.pcmBytes.size) {
                 val end = minOf(wav.pcmBytes.size, offset + frameBytes)
                 val chunk = wav.pcmBytes.copyOfRange(offset, end)
-                val res = if (wav.sampleRateHz == 16_000) {
-                    session.feedPcm(nativePcm = chunk, nativeSampleRate = 16_000, pcm24k = ByteArray(0))
-                } else {
-                    session.feedPcm(nativePcm = chunk, nativeSampleRate = wav.sampleRateHz, pcm24k = chunk)
-                }
+                val res = session.feedPcm(pcmLe = chunk, sampleRateHz = wav.sampleRateHz)
                 if (res.decisionScore > maxDecision) maxDecision = res.decisionScore
                 if (res.peakScore > maxPeak) maxPeak = res.peakScore
                 if (res.detected) detected = true
@@ -614,11 +610,11 @@ class WakeCaptureOfflineAnalyzerTest {
                 customWakeVersion = "v0.2.4",
             )
 
-            recorder.onAudioFrame(pcmBytes, 16_000, ByteArray(0), eligibleForCapture = true)
+            recorder.onAudioFrame(pcmBytes, 16_000, eligibleForCapture = true)
             val id1 = recorder.captureTrigger(baseTrigger)!!
             recorder.recordCallOutcome(id1, started = true, endReason = "remote_end", durationMs = 15_000L)
 
-            recorder.onAudioFrame(pcmBytes, 16_000, ByteArray(0), eligibleForCapture = true)
+            recorder.onAudioFrame(pcmBytes, 16_000, eligibleForCapture = true)
             val id2 = recorder.captureTrigger(baseTrigger)!!
             recorder.recordCallOutcome(id2, started = true, endReason = "no_speech", durationMs = 5_010L)
 
